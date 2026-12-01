@@ -2356,7 +2356,7 @@ def open_settings(event=None):
     cards_canvas.bind("<Configure>", _sync_cards_width)
 
     card_widgets = {}
-    sample_dp = 14.43
+    sample_dp = 13.37
     preview_labels = {}
 
     def _refresh_nomenclature_cards():
@@ -2431,7 +2431,7 @@ def open_settings(event=None):
         radio.pack(fill="x", padx=(4, 4), pady=(4, 0))
 
         preview_label, preview_numeric = nomenclature_manager.apply_nomenclature(
-            "Mid-Delta", sample_dp, name
+            "Mid-Gamma", sample_dp, name
         )
         preview_labels[name] = (preview_label, preview_numeric)
         preview = tk.Label(

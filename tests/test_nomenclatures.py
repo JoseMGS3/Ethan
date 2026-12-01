@@ -289,12 +289,12 @@ class NomenclatureTests(unittest.TestCase):
 
     def test_images_follow_selected_nomenclature_without_changing_dp(self):
         for selected, expected in (
-            ("Default", "delta.webp"),
-            ("MMA", "delta-high.webp"),
-            ("--/++", "delta.webp"),
+            ("Default", "gamma.webp"),
+            ("MMA", "gamma-high.webp"),
+            ("--/++", "gamma-mid-low.webp"),
         ):
-            label, dp = names.apply_nomenclature("Mid-Delta", 14.43, selected)
-            self.assertEqual(dp, 14.43)
+            label, dp = names.apply_nomenclature("Mid-Gamma", 13.37, selected)
+            self.assertEqual(dp, 13.37)
             self.assertEqual(names.image_asset_filename(dp, selected, label), expected)
         self.assertEqual(names.image_asset_filename(14.25, "Default", "Low-Delta"),
                          "delta-mid-low.webp")
