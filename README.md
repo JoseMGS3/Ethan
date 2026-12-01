@@ -54,7 +54,7 @@ Other themes may be compatible, but their `ScreenSelectMusic` and `ScreenGamepla
 pip install -r requirements.txt
 ```
 
-2. On `main`/1.1.1, `build_windows.bat` produces the historical `dist/DanielEtterna.exe`. On `2.0-dev`, it compiles and packages XDC1 (Visual Studio Build Tools C++ required) and produces **`dist/Ethan.exe`**. For a debug build, use `build_debug_windows.bat` to produce `dist/Ethan-Debug.exe`.
+2. On `main`/1.1.1, `build_windows.bat` produces the historical `dist/DanielEtterna.exe`. On `2.0-dev`, it compiles and packages XDC1 (Visual Studio Build Tools C++ required) and produces **`dist/Ethan.exe`**. Enable **Settings > General > Debug mode** below Engine to write the diagnostic log from the regular executable without restarting. A separate console build (`build_debug_windows.bat`, `dist/Ethan-Debug.exe`) remains optional.
 
    If you prefer to build manually, run the following in the root.
    On `2.0-dev`, first run `build_xdc1.bat` to compile the new C++ engine:

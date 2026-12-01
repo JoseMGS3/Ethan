@@ -47,7 +47,9 @@ TOSU_WS = "ws://localhost:24050/ws"
 # Se carga desde:
 #   %LOCALAPPDATA%\DanielEtterna\config.json
 APP_CONFIG = config_manager.load_config()
-debug_diagnostics.configure(config_manager.get_config_dir())
+debug_diagnostics.configure(
+    config_manager.get_config_dir(), APP_CONFIG.get("debug_mode", False),
+)
 current_language = i18n.normalize_language(
     APP_CONFIG.get("language", i18n.DEFAULT_LANGUAGE)
 )
@@ -983,6 +985,55 @@ def fade_items(text_item, bar_item, start_color, end_color, steps=14):
     _step(0)
 
 
+def _draw_calculation_error(detail):
+    """Fit the exception in the overlay; click to read the unabridged text."""
+    global current_bar_color
+    _clear_invalid_ui()
+    current_bar_color = "#FF5A5A"
+    draw_accent_bar()
+    title = i18n.t("calculation_error_title", current_language)
+    full_text = detail or title
+    # Flatten line breaks for the compact overlay, but keep the original
+    # exception (including multiline native-engine errors) in the dialog.
+    summary = " ".join(full_text.split())
+    width = max(1, _canvas_text_width() - 28)
+    height = canvas.winfo_height()
+    if height <= 1:
+        height = _saved_mode_size(current_mode)[1]
+    available_height = max(1, height - 8)
+    font_size = max(10, round(16 * _ui_text_scale()))
+    item = canvas.create_text(
+        14, height / 2, text=summary, fill=current_bar_color,
+        font=_font_with_size(FONT_CONNECTION, font_size),
+        anchor="w", width=width,
+    )
+
+    def fits():
+        bounds = canvas.bbox(item)
+        return bounds is not None and bounds[3] - bounds[1] <= available_height
+
+    while font_size > 10 and not fits():
+        font_size -= 1
+        canvas.itemconfigure(item, font=_font_with_size(FONT_CONNECTION, font_size))
+    if not fits():
+        # Keep the start of the exception and expose the complete message
+        # via a click instead of letting long stderr text overflow.
+        low, high = 0, len(summary)
+        while low < high:
+            mid = (low + high + 1) // 2
+            canvas.itemconfigure(item, text=summary[:mid].rstrip() + "…")
+            if fits():
+                low = mid
+            else:
+                high = mid - 1
+        canvas.itemconfigure(item, text=summary[:low].rstrip() + "…")
+    text_items.append(item)
+    canvas.tag_bind(
+        item, "<Button-1>",
+        lambda event: messagebox.showerror(title, full_text, parent=root),
+    )
+
+
 def update_dan_text(dan_label, dan_numeric):
     global text_items, current_bar_color
 
@@ -992,6 +1043,13 @@ def update_dan_text(dan_label, dan_numeric):
     for item in text_items:
         canvas.delete(item)
     text_items.clear()
+
+    # The internal error sentinel carries the exception in the second
+    # field instead of a DP. Keeping the pair also preserves it on resize,
+    # layout changes and saving Settings.
+    if dan_label == "Invalid Beatmap":
+        _draw_calculation_error(dan_numeric)
+        return
 
     if is_loading_text(dan_label):
         fill = "#888888"
@@ -1041,14 +1099,7 @@ def update_dan_text(dan_label, dan_numeric):
         display_label = "VIBRO"
 
     else:
-        display_label = (
-            i18n.t(
-                "invalid_beatmap",
-                current_language
-            )
-            if dan_label == "Invalid Beatmap"
-            else dan_label
-        )
+        display_label = dan_label
 
     display_numeric = ""
 
@@ -2972,6 +3023,24 @@ def open_settings(event=None):
     engine_hint.grid(row=2, column=0, sticky="ew", pady=(9, 0))
     engine_body.grid_columnconfigure(0, weight=1)
 
+    # Debug is independent of the selected engine and remains visible
+    # even when the Engine accordion is collapsed.
+    debug_mode_var = tk.BooleanVar(master=win, value=debug_diagnostics.enabled)
+    debug_check = tk.Checkbutton(
+        general_content, text=tr("debug_mode"), variable=debug_mode_var,
+        bg=BG_COLOR, fg=fg, selectcolor="#343434",
+        activebackground=BG_COLOR, activeforeground=fg,
+        font=normal_font, anchor="w", highlightthickness=0, bd=0,
+    )
+    debug_check.grid(row=16, column=0, columnspan=3, sticky="ew",
+                     padx=10, pady=(6, 0))
+    debug_hint = tk.Label(
+        general_content, text=tr("debug_mode_hint"), bg=BG_COLOR,
+        fg=muted, font=small_font, anchor="w", justify="left", wraplength=510,
+    )
+    debug_hint.grid(row=17, column=0, columnspan=3, sticky="ew",
+                    padx=10, pady=(0, 5))
+
     # --------------------------------------------------------
     # CREDITS / FOOTER
     # --------------------------------------------------------
@@ -2981,7 +3050,7 @@ def open_settings(event=None):
         height=1,
     )
     credits_separator.grid(
-        row=16,
+        row=18,
         column=0,
         columnspan=3,
         sticky="ew",
@@ -2998,7 +3067,7 @@ def open_settings(event=None):
         anchor="center",
     )
     credit_one.grid(
-        row=17,
+        row=19,
         column=0,
         columnspan=3,
         sticky="ew",
@@ -3015,7 +3084,7 @@ def open_settings(event=None):
         anchor="center",
     )
     credit_two.grid(
-        row=18,
+        row=20,
         column=0,
         columnspan=3,
         sticky="ew",
@@ -3032,7 +3101,7 @@ def open_settings(event=None):
         anchor="center",
     )
     credit_three.grid(
-        row=19,
+        row=21,
         column=0,
         columnspan=3,
         sticky="ew",
@@ -3057,7 +3126,7 @@ def open_settings(event=None):
         justify="left",
     )
     config_path_label.grid(
-        row=20,
+        row=22,
         column=0,
         columnspan=3,
         sticky="ew",
@@ -3215,6 +3284,7 @@ def open_settings(event=None):
             "nomenclature": nomenclature_var.get(),
             "show_dan_images": bool(show_dan_images_var.get()),
             "difficulty_engine": engine_var.get(),
+            "debug_mode": bool(debug_mode_var.get()),
             "include_long_notes": APP_CONFIG.get("include_long_notes", True),
             "main_window_geometry": APP_CONFIG.get("main_window_geometry", ""),
             "window_sizes": dict(APP_CONFIG.get("window_sizes", {})),
@@ -3245,6 +3315,9 @@ def open_settings(event=None):
             != new_config["difficulty_engine"]
         )
         APP_CONFIG = new_config
+        debug_diagnostics.set_enabled(
+            config_manager.get_config_dir(), new_config["debug_mode"],
+        )
         if calculation_changed:
             last_state = None
             _last_sr = None
@@ -3310,7 +3383,7 @@ def open_settings(event=None):
         highlightthickness=0,
     )
     button_bar.grid(
-        row=21,
+        row=23,
         column=0,
         columnspan=3,
         sticky="e",
@@ -3407,6 +3480,7 @@ def open_settings(event=None):
         global_hotkeys_hint,
         keybind_hint,
         engine_hint,
+        debug_hint,
         config_path_label,
     )
 
@@ -4703,11 +4777,10 @@ def _publish_calculation(state, times, strain, label, numeric):
     update_dan_text(label, numeric)
 
 
-def _publish_calculation_error(state):
+def _publish_calculation_error(state, detail):
     if connection_phase != "ready" or state != _calculation_snapshot():
         return
-    _clear_invalid_ui()
-    update_dan_text("Invalid Beatmap", "")
+    update_dan_text("Invalid Beatmap", detail)
 
 
 def calculation_loop():
@@ -5163,8 +5236,9 @@ def calculation_loop():
             )
 
 
+            error_detail = debug_diagnostics.format_calculation_error(e)
             _last_dan_label = "Invalid Beatmap"
-            _last_dan_numeric = ""
+            _last_dan_numeric = error_detail
             _last_sr = None
 
 
@@ -5176,7 +5250,8 @@ def calculation_loop():
 
             root.after(
                 0,
-                lambda _s=state: _publish_calculation_error(_s),
+                lambda _s=state, _detail=error_detail:
+                _publish_calculation_error(_s, _detail),
             )
 
 

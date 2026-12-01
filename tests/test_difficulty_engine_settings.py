@@ -68,6 +68,49 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
                 self.assertIs(reloaded["show_dan_images"], True)
                 self.assertEqual(reloaded["language"], "es")
 
+    def test_debug_preference_roundtrip_and_independent_checkbox(self):
+        self.assertIs(config_manager._merge_defaults({})["debug_mode"], False)
+        for invalid in ("true", 1, None):
+            self.assertIs(config_manager._merge_defaults({"debug_mode": invalid})["debug_mode"], False)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(config_manager, "get_config_dir", return_value=Path(directory)):
+                for value in (True, False):
+                    config_manager.save_config({"debug_mode": value})
+                    self.assertIs(config_manager.load_config()["debug_mode"], value)
+        source = ast.get_source_segment(self.source, self.settings)
+        self.assertLess(source.index("engine_panel.grid("), source.index("debug_check.grid("))
+        self.assertLess(source.index("debug_check.grid("), source.index("credits_separator.grid("))
+        self.assertIn('text=tr("debug_mode"), variable=debug_mode_var', source)
+        self.assertIn('"debug_mode": bool(debug_mode_var.get())', source)
+        self.assertIn("debug_diagnostics.set_enabled(", source)
+        self.assertIn('APP_CONFIG.get("debug_mode", False)', self.source)
+
+    def test_error_publication_preserves_message_and_rejects_stale_results(self):
+        from unittest.mock import Mock
+        method = next(node for node in self.tree.body
+                      if isinstance(node, ast.FunctionDef)
+                      and node.name == "_publish_calculation_error")
+        env = {
+            "connection_phase": "ready",
+            "_calculation_snapshot": lambda: ("current",),
+            "update_dan_text": Mock(),
+        }
+        exec(compile(ast.fix_missing_locations(ast.Module(
+            body=[method], type_ignores=[])), "<error publication>", "exec"), env)
+        publish = env["_publish_calculation_error"]
+        detail = "ValueError: Unsupported chart format"
+        publish(("old",), detail)
+        env["update_dan_text"].assert_not_called()
+        publish(("current",), detail)
+        env["update_dan_text"].assert_called_once_with("Invalid Beatmap", detail)
+        env["update_dan_text"].reset_mock()
+        env["connection_phase"] = "connecting"
+        publish(("current",), detail)
+        env["update_dan_text"].assert_not_called()
+        self.assertIn("_last_dan_numeric = error_detail", self.source)
+        self.assertIn("_draw_calculation_error(dan_numeric)", self.source)
+        self.assertIn("messagebox.showerror(title, full_text, parent=root)", self.source)
+
     def test_accordion_after_keybinds_and_scrolling(self):
         source = ast.get_source_segment(self.source, self.settings)
         self.assertLess(source.index("restore_button = tk.Button"),
@@ -101,7 +144,7 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         self.assertIn("etterna_xdc1_pipeline.chart_position_ms(", source)
         self.assertIn("def _calculation_snapshot():", source)
         self.assertIn("def _publish_calculation(state,", source)
-        self.assertIn("def _publish_calculation_error(state):", source)
+        self.assertIn("def _publish_calculation_error(state, detail):", source)
         pipeline_source = (
             ROOT / "src" / "etterna_xdc1_pipeline.py"
         ).read_text(encoding="utf-8")
@@ -163,6 +206,7 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
                 "engine_legacy_description", "engine_xdc1_description",
                 "engine_settings_hint", "engine_missing_message",
                 "engine_missing_title", "xdc1_error",
+                "debug_mode", "debug_mode_hint", "calculation_error_title",
             ):
                 with self.subTest(lang=lang, key=key):
                     self.assertNotEqual(i18n.t(key, lang), key)

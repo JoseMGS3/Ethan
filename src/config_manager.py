@@ -15,6 +15,7 @@ DEFAULT_CONFIG = {
     "nomenclature": "Default",
     "show_dan_images": False,
     "difficulty_engine": "Legacy",
+    "debug_mode": False,
     "include_long_notes": True,
     "main_window_geometry": "",
     "window_sizes": {
@@ -122,6 +123,10 @@ def _merge_defaults(data):
     engine = data.get("difficulty_engine")
     if engine in ("Legacy", "XDC1"):
         result["difficulty_engine"] = engine
+
+    debug_mode = data.get("debug_mode")
+    if isinstance(debug_mode, bool):
+        result["debug_mode"] = debug_mode
 
     # Existing installations keep LNs enabled until the user toggles them.
     include_long_notes = data.get("include_long_notes")

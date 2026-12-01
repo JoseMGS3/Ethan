@@ -1,7 +1,8 @@
 """Opt-in debug console and log for DanielEtterna 2.0 development.
 
-Start with run_debug.bat, the debug .exe, or --debug. The regular GUI
-remains quiet; debug.log in the user config folder is reset per session.
+Enable from Settings in the regular GUI, or start with run_debug.bat,
+the debug .exe, or --debug. The local log is reset on first enable per
+application session; toggling off and back on preserves that session.
 No background network access and no chart contents are written to disk.
 """
 import os
@@ -26,33 +27,45 @@ _ratings = OrderedDict()
 _MAX_RATING_SNAPSHOTS = 24
 
 
-def configure(config_dir):
-    """Start a new, local debug session, if opted in."""
-    global _log_path
-    if not enabled:
-        return
-    try:
-        folder = Path(config_dir)
-        folder.mkdir(parents=True, exist_ok=True)
-        _log_path = folder / "debug.log"
-        with _io_lock:
-            _log_path.write_text(
-                "Ethan debug session — " + time.strftime("%Y-%m-%d %H:%M:%S")
-                + "\nTimes: local; ratings: different Legacy/XDC1 scales\n",
-                encoding="utf-8",
-            )
-    except OSError:
-        _log_path = None
-    emit("[Debug] Enabled; log: " + (str(_log_path) if _log_path else "console only"))
+def configure(config_dir, preference=False):
+    """Honor saved settings as well as existing debug launch switches."""
+    set_enabled(config_dir, enabled or preference)
+
+
+def set_enabled(config_dir, value):
+    """Enable/disable diagnostics at runtime, without a console or restart."""
+    global enabled, _log_path
+    value = bool(value)
+    with _io_lock:
+        if not value:
+            enabled = False
+            return
+        if enabled and _log_path is not None:
+            return
+        if _log_path is None:
+            try:
+                folder = Path(config_dir)
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / "debug.log"
+                path.write_text(
+                    "Ethan debug session — " + time.strftime("%Y-%m-%d %H:%M:%S")
+                    + "\nTimes: local; ratings: different Legacy/XDC1 scales\n",
+                    encoding="utf-8",
+                )
+                _log_path = path
+            except OSError:
+                _log_path = None
+        enabled = True
+    emit("[Debug] Enabled; log: " + (str(_log_path) if _log_path else "unavailable"))
 
 
 def emit(message):
     """Write a structured line/block to console and optional local file."""
-    if not enabled:
-        return
     stamp = time.strftime("%H:%M:%S")
     value = f"[{stamp}] {message}"
     with _io_lock:
+        if not enabled:
+            return
         if sys.stdout is not None:
             try:
                 print(value, file=sys.stdout, flush=True)
@@ -64,6 +77,12 @@ def emit(message):
                     stream.write(value + "\n")
             except OSError:
                 pass
+
+
+def format_calculation_error(error):
+    """Return the actual exception message, even with diagnostics disabled."""
+    detail = str(error).strip()
+    return f"{type(error).__name__}: {detail}" if detail else type(error).__name__
 
 
 def count_chart_notes(data, selected_chart=None):
@@ -210,7 +229,7 @@ def report_error(error, *, engine, path, total_ms=None):
     emit(
         f"[Calculation ERROR] Engine: {engine}"
         f" | Chart: {Path(path).name}{elapsed}\n"
-        f"  {type(error).__name__}: {error}\n"
+        f"  {format_calculation_error(error)}\n"
         + traceback.format_exc().rstrip()
     )
 

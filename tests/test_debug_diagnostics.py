@@ -120,6 +120,46 @@ class DebugDiagnosticsTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, text)
 
+    def test_runtime_toggle_in_windowed_build_and_persist_session_log(self):
+        with patch.object(debug, "enabled", False), \
+             patch.object(debug, "_log_path", None), \
+             patch.object(sys, "stdout", None):
+            debug.configure(self.folder)
+            log = self.folder / "debug.log"
+            self.assertFalse(log.exists())
+            debug.set_enabled(self.folder, True)
+            self.assertTrue(debug.enabled)
+            debug.emit("first event")
+            debug.set_enabled(self.folder, False)
+            self.assertFalse(debug.enabled)
+            debug.emit("disabled event")
+            debug.set_enabled(self.folder, True)
+            debug.emit("second event")
+            contents = log.read_text(encoding="utf-8")
+            self.assertEqual(contents.count("Ethan debug session"), 1)
+            self.assertIn("first event", contents)
+            self.assertIn("second event", contents)
+            self.assertNotIn("disabled event", contents)
+
+    def test_saved_preference_and_launch_flag_enable_debug(self):
+        for launch, preference in ((False, True), (True, False)):
+            with self.subTest(launch=launch, preference=preference):
+                with patch.object(debug, "enabled", launch), \
+                     patch.object(debug, "_log_path", None):
+                    debug.configure(self.folder, preference)
+                    self.assertTrue(debug.enabled)
+                    self.assertTrue((self.folder / "debug.log").exists())
+
+    def test_error_text_does_not_require_debug_mode(self):
+        with patch.object(debug, "enabled", False):
+            self.assertEqual(
+                debug.format_calculation_error(ValueError("Orphan hold tail in column 2")),
+                "ValueError: Orphan hold tail in column 2",
+            )
+            self.assertEqual(debug.format_calculation_error(RuntimeError()), "RuntimeError")
+            self.assertEqual(debug.format_calculation_error(RuntimeError("a\nb")),
+                             "RuntimeError: a\nb")
+
     def test_engine_comparison_only_when_same_chart_and_rate(self):
         events = []
         with patch.object(debug, "enabled", True):
