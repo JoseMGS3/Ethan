@@ -28,7 +28,7 @@ class DesktopUnitTests(unittest.TestCase):
             return "/usr/bin/" + name if name in ("xterm", "tail") else None
         with patch.object(terminal.shutil, "which", side_effect=which):
             command = terminal.command_for_terminal("/tmp/dir with spaces/debug.log")
-            self.assertEqual(command[-1], "/tmp/dir with spaces/debug.log")
+            self.assertEqual(command[-1], str(Path("/tmp/dir with spaces/debug.log").resolve()))
             self.assertEqual(command[0], "/usr/bin/xterm")
         with patch.object(terminal, "_process", None), \
              patch.object(terminal, "_lifetime", None), \
