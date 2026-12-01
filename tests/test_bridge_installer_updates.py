@@ -72,7 +72,7 @@ class BridgeTests(unittest.TestCase):
         select.write_text('local t = Def.ActorFrame {}\nreturn t\n')
         changes = bridges.plan(self.root, "Rebirth")
         self.assertEqual(set(bridges.change_details(changes, self.root, "Rebirth")), {
-            ("ScreenSelectMusic decorations/default.lua", "hook"),
+            ("BGAnimations/ScreenSelectMusic decorations/default.lua", "hook"),
             ("daniel_bridge.lua", "missing"),
             ("daniel_menu_bridge.lua", "outdated"),
         })
