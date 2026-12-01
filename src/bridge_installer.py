@@ -121,10 +121,14 @@ def plan(root, name, source=None):
     changes = {}
     for screen, actors in SCREENS.items():
         target = _screen(theme, screen)
+        if target is not None and not target.resolve().is_relative_to(theme.resolve()):
+            raise ValueError("Linked screen outside the selected theme.")
         if target is None:
             inherited = _inherited(directory, theme, screen)
             if inherited is None:
                 raise ValueError("Missing screen or fallback: " + screen)
+            if not inherited.resolve().is_relative_to(directory.resolve()):
+                raise ValueError("Linked fallback screen outside Themes.")
             parent_text = inherited.read_bytes().decode("utf-8-sig")
             if any(actor in parent_text for actor in actors):
                 raise ValueError("Fallback already loads Ethan actors; select its theme instead.")
@@ -140,6 +144,8 @@ def plan(root, name, source=None):
             changes[target] = patched
         for actor in actors:
             path = target.parent / actor
+            if not path.resolve().is_relative_to(theme.resolve()):
+                raise ValueError("Linked actor outside the selected theme.")
             data = (source / actor).read_bytes()
             if not path.is_file() or path.read_bytes() != data:
                 changes[path] = data

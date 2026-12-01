@@ -33,7 +33,7 @@ def configure(config_dir, preference=False):
 
 
 def set_enabled(config_dir, value):
-    """Enable/disable diagnostics at runtime, without a console or restart."""
+    """Enable/disable diagnostics at runtime; the UI manages the console separately."""
     global enabled, _log_path
     value = bool(value)
     with _io_lock:

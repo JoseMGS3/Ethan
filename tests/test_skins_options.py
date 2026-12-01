@@ -34,14 +34,17 @@ class SkinsOptionsTests(unittest.TestCase):
             and x.func.attr == "Radiobutton"
             for x in calls
         ))
-        # General retains its language dropdown; Skins must have none.
-        self.assertEqual(sum(
-            isinstance(x.func, ast.Attribute)
+        # Only General (language) and Bridges (theme) may have a dropdown.
+        dropdowns = [
+            x for x in calls
+            if isinstance(x.func, ast.Attribute)
             and isinstance(x.func.value, ast.Name)
             and x.func.value.id == "ttk"
             and x.func.attr == "Combobox"
-            for x in calls
-        ), 1)
+        ]
+        self.assertEqual(len(dropdowns), 2)
+        self.assertIn("bridges_tab", [ast.unparse(x.args[0]) for x in dropdowns])
+        self.assertNotIn("skins_tab", [ast.unparse(x.args[0]) for x in dropdowns])
         self.assertIn("cards_scroll = tk.Scrollbar(", source)
         self.assertIn("def _select_nomenclature(value):", source)
         self.assertIn("nomenclature_var.set(value)", source)

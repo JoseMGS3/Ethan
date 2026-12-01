@@ -2,10 +2,50 @@
 import ctypes
 import os
 import sys
+import threading
 
 _owned = False
 _stream = None
 _previous = None
+
+
+class _ConsoleStream:
+    """Keep in-flight writes safe when the main thread detaches the console."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.lock = threading.Lock()
+
+    def write(self, value):
+        with self.lock:
+            if self.stream is not None:
+                try:
+                    return self.stream.write(value)
+                except (OSError, ValueError, UnicodeError):
+                    pass
+            return len(value)
+
+    def flush(self):
+        with self.lock:
+            if self.stream is not None:
+                try:
+                    self.stream.flush()
+                except (OSError, ValueError):
+                    pass
+
+    def close(self):
+        with self.lock:
+            if self.stream is not None:
+                try:
+                    self.stream.close()
+                finally:
+                    self.stream = None
+
+    def isatty(self):
+        return True
+
+    @property
+    def encoding(self):
+        return "utf-8"
 
 
 def set_visible(value):
@@ -19,7 +59,10 @@ def set_visible(value):
         if _owned:
             if _stream is not None:
                 sys.stdout, sys.stderr = _previous
-                _stream.close()
+                try:
+                    _stream.close()
+                except OSError:
+                    pass
             kernel.FreeConsole()
             _owned, _stream, _previous = False, None, None
         return
@@ -44,7 +87,7 @@ def set_visible(value):
                 user.DeleteMenu(menu, 0xF060, 0)
                 user.DrawMenuBar(hwnd)
         _previous = (sys.stdout, sys.stderr)
-        _stream = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+        _stream = _ConsoleStream(open("CONOUT$", "w", encoding="utf-8", buffering=1))
         sys.stdout = sys.stderr = _stream
     except Exception:
         set_visible(False)

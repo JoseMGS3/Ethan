@@ -29,6 +29,7 @@ import debug_diagnostics
 import debug_console
 import bridge_installer
 import update_checker
+import update_dialog
 
 from graph_fast import FastGraph
 
@@ -1969,6 +1970,7 @@ _update_check_running = False
 
 def check_for_updates(manual=False, parent=None):
     global _update_check_running
+    tr = lambda key, **kwargs: i18n.t(key, current_language, **kwargs)
     if _update_check_running:
         if manual:
             messagebox.showinfo(tr("updates"), tr("update_running"), parent=parent or root)
@@ -1990,15 +1992,18 @@ def check_for_updates(manual=False, parent=None):
             root.after(100, poll)
             return
         _update_check_running = False
-        owner = parent if parent is not None and parent.winfo_exists() else root
+        try:
+            owner = parent if parent is not None and parent.winfo_exists() else root
+        except tk.TclError:
+            owner = root
         if error:
             if manual:
                 messagebox.showerror(tr("updates"), tr("update_error", error=error), parent=owner)
         elif result:
             tag, url = result
-            # Native Windows yes/no message box. Yes opens the release assets.
-            if messagebox.askyesno(tr("update_available"),
-                    tr("update_prompt", current=APP_VERSION, latest=tag), parent=owner):
+            if update_dialog.ask_download(owner, tr("update_available"),
+                    tr("update_prompt", current=APP_VERSION, latest=tag),
+                    tr("update_download"), tr("cancel")):
                 webbrowser.open(url)
         elif manual:
             messagebox.showinfo(tr("updates"), tr("update_current", version=APP_VERSION), parent=owner)

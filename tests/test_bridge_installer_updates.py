@@ -11,6 +11,8 @@ sys.path.insert(0, str(ROOT / "src"))
 import bridge_installer as bridges
 import update_checker as updates
 import config_manager
+import debug_console
+import update_dialog
 
 
 class BridgeTests(unittest.TestCase):
@@ -86,6 +88,22 @@ class UpdateTests(unittest.TestCase):
                         "https://github.com/JoseMGS3/DanielEtterna/releases/tag/" + tag + "#assets"))
                 else:
                     self.assertIsNone(result)
+
+    def test_no_download_without_user_approval(self):
+        with patch.object(update_dialog, "os") as fake_os, \
+             patch.object(update_dialog, "_native_dialog", return_value=False) as native:
+            fake_os.name = "nt"
+            self.assertFalse(update_dialog.ask_download(None, "Update", "New version", "Download", "Cancel"))
+            native.assert_called_once()
+
+    def test_console_stream_safe_after_detach(self):
+        underlying = io.StringIO()
+        console = debug_console._ConsoleStream(underlying)
+        console.write("live")
+        self.assertEqual(underlying.getvalue(), "live")
+        console.close()
+        self.assertEqual(console.write("late"), 4)
+        console.flush()
 
     def test_updates_config(self):
         self.assertTrue(config_manager._merge_defaults({})["check_updates_on_startup"])
