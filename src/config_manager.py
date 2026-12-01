@@ -15,7 +15,7 @@ DEFAULT_CONFIG = {
     "layout": "full",
     "nomenclature": "Default",
     "show_dan_images": False,
-    "difficulty_engine": "Legacy",
+    "difficulty_engine": "XDC1",
     "debug_mode": False,
     "check_updates_on_startup": True,
     "include_long_notes": True,
@@ -120,8 +120,8 @@ def _merge_defaults(data):
     if isinstance(show_images, bool):
         result["show_dan_images"] = show_images
 
-    # Default to the old engine for every existing installation. Do not
-    # persist unexpected values from modified or outdated configs.
+    # XDC1 is the default for missing or invalid settings. Preserve an
+    # explicitly saved engine choice, including Legacy.
     engine = data.get("difficulty_engine")
     if engine in ("Legacy", "XDC1"):
         result["difficulty_engine"] = engine

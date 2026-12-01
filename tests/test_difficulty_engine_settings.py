@@ -22,12 +22,12 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
                             if isinstance(node, ast.FunctionDef)
                             and node.name == "open_settings")
 
-    def test_legacy_is_default_when_migrating_existing_settings(self):
+    def test_xdc1_is_default_when_migrating_existing_settings(self):
         defaults = config_manager._merge_defaults({
             "config_version": 8, "nomenclature": "Images",
             "window_sizes": config_manager.DEFAULT_CONFIG["window_sizes"],
         })
-        self.assertEqual(defaults["difficulty_engine"], "Legacy")
+        self.assertEqual(defaults["difficulty_engine"], "XDC1")
         self.assertNotIn("xdc1_column_layout", defaults)
         self.assertEqual(defaults["nomenclature"], "Default")
         self.assertIs(defaults["show_dan_images"], True)
@@ -41,7 +41,15 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         for invalid in ("legacy", "xdc1", "", "unrecognized", None, 123):
             with self.subTest(invalid=invalid):
                 merged = config_manager._merge_defaults({"difficulty_engine": invalid})
-                self.assertEqual(merged["difficulty_engine"], "Legacy")
+                self.assertEqual(merged["difficulty_engine"], "XDC1")
+
+    def test_fresh_install_defaults_to_xdc1_and_saved_legacy_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(config_manager, "get_config_dir",
+                              return_value=Path(directory)):
+                self.assertEqual(config_manager.load_config()["difficulty_engine"], "XDC1")
+                config_manager.save_config({"difficulty_engine": "Legacy"})
+                self.assertEqual(config_manager.load_config()["difficulty_engine"], "Legacy")
 
     def test_retired_wasd_preference_is_ignored(self):
         for layout in ("standard", "wasd", None, "invalid"):
@@ -136,7 +144,7 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
 
     def test_runtime_engine_dispatch_uses_real_xdc1_without_replacing_legacy(self):
         source = self.source
-        self.assertIn('APP_CONFIG.get("difficulty_engine", "Legacy")', source)
+        self.assertIn('APP_CONFIG.get("difficulty_engine", "XDC1")', source)
         self.assertIn('if difficulty_engine == "XDC1":', source)
         self.assertNotIn('column_layout=xdc1_column_layout,', source)
         self.assertNotIn('APP_CONFIG.get("xdc1_column_layout", "standard")', source)

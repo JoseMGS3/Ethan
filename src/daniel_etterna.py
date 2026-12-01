@@ -859,7 +859,7 @@ def get_relevant_skillsets(msd_result):
     top3 = sorted(relevant.items(), key=lambda x: x[1], reverse=True)[:3]
     jackspeed = msd_result.get("jackspeed", 0)
     is_vibro = (
-        APP_CONFIG.get("difficulty_engine", "Legacy") == "Legacy"
+        APP_CONFIG.get("difficulty_engine", "XDC1") == "Legacy"
         and (overall > 0)
         and (jackspeed / overall >= VIBRO_JACKSPEED_THRESHOLD)
     )
@@ -890,7 +890,7 @@ def draw_msd(msd_result, color):
     if msd_result is None:
         text = (
             i18n.t("xdc1_error", current_language)
-            if APP_CONFIG.get("difficulty_engine") == "XDC1"
+            if APP_CONFIG.get("difficulty_engine", "XDC1") == "XDC1"
             else i18n.t("msd_error", current_language)
         )
 
@@ -913,7 +913,7 @@ def draw_msd(msd_result, color):
     overall, top3, _ = get_relevant_skillsets(
         msd_result
     )
-    if APP_CONFIG.get("difficulty_engine") == "XDC1":
+    if APP_CONFIG.get("difficulty_engine", "XDC1") == "XDC1":
         top3 = etterna_xdc1_pipeline.relevant_xdc1_skillsets(
             overall, {k: v for k, v in msd_result.items() if k != "overall"},
         )
@@ -934,7 +934,7 @@ def draw_msd(msd_result, color):
                 current_language,
             )
         )
-        if APP_CONFIG.get("difficulty_engine") == "XDC1"
+        if APP_CONFIG.get("difficulty_engine", "XDC1") == "XDC1"
         and isinstance(_last_sr, (int, float))
         else f"{skillset_str}  {overall:.2f}MSD"
     )
@@ -1570,7 +1570,7 @@ def toggle_long_notes(event=None):
     global current_msd_data, current_strain_data
 
     # The original Legacy engine is intentionally unaffected.
-    if APP_CONFIG.get("difficulty_engine", "Legacy") != "XDC1":
+    if APP_CONFIG.get("difficulty_engine", "XDC1") != "XDC1":
         return "break"
 
     with lock:
@@ -3050,7 +3050,7 @@ def open_settings(event=None):
     # MOTOR DE DIFICULTAD — ACCORDION
     # --------------------------------------------------------
     engine_var = tk.StringVar(
-        value=APP_CONFIG.get("difficulty_engine", "Legacy"),
+        value=APP_CONFIG.get("difficulty_engine", "XDC1"),
     )
     engine_panel = tk.Frame(
         general_content, bg="#141414",
@@ -3483,7 +3483,7 @@ def open_settings(event=None):
             return
 
         calculation_changed = (
-            APP_CONFIG.get("difficulty_engine", "Legacy")
+            APP_CONFIG.get("difficulty_engine", "XDC1")
             != new_config["difficulty_engine"]
         )
         APP_CONFIG = new_config
@@ -4884,7 +4884,7 @@ def _calculation_snapshot():
         return (
             current_map, current_difficulty, current_meter,
             current_description, current_stepstype, current_rate,
-            APP_CONFIG.get("difficulty_engine", "Legacy"),
+            APP_CONFIG.get("difficulty_engine", "XDC1"),
             APP_CONFIG.get("include_long_notes", True),
             _ln_toggle_revision,
         )
@@ -5613,7 +5613,7 @@ def _get_xdc1_default_dan_from_diff(diff):
 def get_dan_from_diff(diff, engine=None):
     """Calibrate the rating with the engine which produced it."""
     if engine is None:
-        engine = APP_CONFIG.get("difficulty_engine", "Legacy")
+        engine = APP_CONFIG.get("difficulty_engine", "XDC1")
     if engine == "XDC1":
         default_label, default_numeric = _get_xdc1_default_dan_from_diff(diff)
     else:
