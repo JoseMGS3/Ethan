@@ -2875,7 +2875,8 @@ def open_settings(event=None):
 
     global_hotkeys_hint = tk.Label(
         general_content,
-        text=tr("global_hotkeys_hint" if os.name == "nt" else "global_hotkeys_linux"),
+        text=(tr("global_hotkeys_hint" if os.name == "nt" else "global_hotkeys_linux")
+              + ("\n" + hotkey_manager.error if os.name != "nt" and hotkey_manager.error else "")),
         bg=BG_COLOR,
         fg=muted,
         font=small_font,

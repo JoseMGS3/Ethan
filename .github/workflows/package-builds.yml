@@ -21,7 +21,7 @@ jobs:
       - name: Run source regression suite
         run: .venv-linux-build/bin/python -m unittest discover -s tests -v
       - name: Verify Linux desktop integrations
-        run: xvfb-run -a dbus-run-session -- .venv-linux-build/bin/python -m unittest discover -s tests -p "test_linux_desktop.py" -v
+        run: xvfb-run -a dbus-run-session -- env ETHAN_PORTAL_TEST=1 .venv-linux-build/bin/python -m unittest discover -s tests -p "test_linux_desktop.py" -v
       - name: Smoke test source GUI
         run: xvfb-run -a .venv-linux-build/bin/python src/daniel_etterna.py --smoke-test
       - name: Smoke test standalone package outside repository

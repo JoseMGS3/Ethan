@@ -80,7 +80,7 @@ class LinuxHotkeyManager:
         self._stop.set()
         self._active.clear()
         if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=1.0)
+            self._thread.join(timeout=1.5)
         if not self._thread or not self._thread.is_alive():
             self._thread = None
         while not self._actions.empty():

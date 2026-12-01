@@ -57,10 +57,9 @@ different keys; check its shortcut configuration. If unavailable, Ethan falls
 back to local shortcuts. No root or input-device permissions are required.
 X11 polling can miss very short presses. Always-on-top depends on the window
 manager/compositor. Debug mode opens an available terminal (xterm, Konsole,
-XFCE Terminal, Kitty, or Alacritty) following debug.log; if no
+XFCE Terminal, Kitty, Alacritty or GNOME Terminal) following debug.log; if no
 terminal is installed the log remains available. Closing a terminal manually
-does not stop Ethan; terminal-server implementations may leave a window open
-after disabling debug. Real Etterna gameplay and real Wayland desktop
+does not stop Ethan; disabling debug stops the log follower, even with terminal servers. A terminal profile configured to hold after command exit may retain its window. Real Etterna gameplay and real Wayland desktop
 integration still need verification.
 
 ## Name and settings compatibility

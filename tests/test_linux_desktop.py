@@ -31,14 +31,20 @@ class DesktopUnitTests(unittest.TestCase):
             self.assertEqual(command[-1], "/tmp/dir with spaces/debug.log")
             self.assertEqual(command[0], "/usr/bin/xterm")
         with patch.object(terminal, "_process", None), \
+             patch.object(terminal, "_lifetime", None), \
+             patch.object(terminal.shutil, "which", return_value="/usr/bin/cat"), \
              patch.object(terminal, "command_for_terminal", return_value=["xterm"]), \
              patch.object(terminal.subprocess, "Popen") as popen:
-            popen.return_value.poll.return_value = None
+            from unittest.mock import MagicMock
+            lifetime, child = MagicMock(), MagicMock()
+            child.poll.return_value = None
+            popen.side_effect = [lifetime, child]
             terminal.set_visible(True, "/tmp/debug.log")
             terminal.set_visible(True, "/tmp/debug.log")
-            popen.assert_called_once()
+            self.assertEqual(popen.call_count, 2)
             terminal.set_visible(False)
-            popen.return_value.terminate.assert_called_once()
+            lifetime.stdin.close.assert_called_once()
+            child.terminate.assert_not_called()
 
 
 @unittest.skipUnless(sys.platform.startswith("linux") and os.environ.get("DISPLAY"),
@@ -79,6 +85,105 @@ class X11IntegrationTests(unittest.TestCase):
             self.assertEqual(manager.poll_actions(), ["toggle_lns"])
             manager.stop()
             self.assertFalse(manager.active)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+                     and os.environ.get("ETHAN_PORTAL_TEST") == "1",
+                     "Requires an isolated D-Bus session (CI)")
+class PortalIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_consent_activation_deactivation_and_session_close(self):
+        import asyncio
+        from dbus_next import Message, MessageType, Variant
+        from dbus_next.aio import MessageBus
+
+        desktop = "/org/freedesktop/portal/desktop"
+        service = "org.freedesktop.portal.Desktop"
+        iface = "org.freedesktop.portal.GlobalShortcuts"
+        bus = await MessageBus().connect()
+        await bus.request_name(service)
+        state = {}
+        manager = hotkeys.LinuxHotkeyManager()
+        closed = asyncio.Event()
+
+        def handle(msg):
+            if msg.message_type != MessageType.METHOD_CALL:
+                return
+            if msg.interface == "org.freedesktop.portal.Session" and msg.member == "Close":
+                closed.set()
+                return Message.new_method_return(msg)
+            if msg.interface != iface:
+                return
+            opts = msg.body[-1]
+            sender = msg.sender[1:].replace(".", "_")
+            request = desktop + "/request/" + sender + "/" + opts["handle_token"].value
+            if msg.member == "CreateSession":
+                session = desktop + "/session/" + sender + "/" + opts["session_handle_token"].value
+                state["session"] = session
+                results = {"session_handle": Variant("s", session)}
+            elif msg.member == "BindShortcuts":
+                state["shortcuts"] = msg.body[1]
+                results = {"shortcuts": Variant("a(sa{sv})", msg.body[1])}
+            else:
+                return
+            # Deliver the response before returning the method reply: exercises
+            # the race-free AddMatch-before-request subscription.
+            bus.send(Message.new_signal(request, "org.freedesktop.portal.Request",
+                                        "Response", "ua{sv}", [0, results]))
+            return Message.new_method_return(msg, "o", [request])
+
+        async def eventually(predicate):
+            for _ in range(150):
+                if predicate():
+                    return
+                await asyncio.sleep(0.02)
+            self.fail("Portal operation timed out: " + str(manager.error))
+
+        def emit(member):
+            bus.send(Message.new_signal(desktop, iface, member, "osta{sv}",
+                                        [state["session"], "cycle_mode", 123, {}]))
+
+        bus.add_message_handler(handle)
+        try:
+            with patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-test"}):
+                manager.set_bindings({"cycle_mode": "F8"})
+                manager.start()
+                await eventually(lambda: manager.active)
+                self.assertEqual(state["shortcuts"][0][1]["preferred_trigger"].value, "F8")
+                emit("Activated")
+                emit("Activated")
+                await asyncio.sleep(0.15)
+                self.assertEqual(manager.poll_actions(), ["cycle_mode"])
+                emit("Deactivated")
+                emit("Activated")
+                await asyncio.sleep(0.15)
+                self.assertEqual(manager.poll_actions(), ["cycle_mode"])
+                await asyncio.to_thread(manager.stop)
+                await eventually(closed.is_set)
+                self.assertFalse(manager.active)
+        finally:
+            await asyncio.to_thread(manager.stop)
+            bus.disconnect()
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and os.environ.get("DISPLAY")
+                     and os.environ.get("ETHAN_PORTAL_TEST") == "1",
+                     "Requires isolated X11 display")
+class TerminalIntegrationTests(unittest.TestCase):
+    def test_real_xterm_and_log_lifetime(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "debug.log"
+            log.write_text("Ethan debug test\n")
+            try:
+                terminal.set_visible(True, log)
+                child = terminal._process
+                self.assertIsNotNone(child)
+                time.sleep(0.3)
+                self.assertIsNone(child.poll())
+                terminal.set_visible(False)
+                self.assertEqual(child.wait(timeout=5), 0)
+            finally:
+                terminal.set_visible(False)
 
 
 if __name__ == "__main__":
