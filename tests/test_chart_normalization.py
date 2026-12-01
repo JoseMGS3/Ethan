@@ -284,6 +284,89 @@ class NormalizedChartTests(unittest.TestCase):
         self.assertEqual(loader.normalize_chart_notes(data, chart), expected)
         self.assertEqual(len(expected), 8)
 
+    def test_implicit_sm_warp_fixtures_match_compressed_reference(self):
+        folder = ROOT / "tests" / "fixtures"
+        reference = loader.load_chart_file(folder / "warp_reference.sm")
+        expected = loader.normalize_chart_notes(reference, reference["charts"][0])
+        for name in ("warp_negative_bpm.sm", "warp_negative_stop.sm",
+                     "warp_fast_bpm.sm"):
+            with self.subTest(name=name):
+                data = loader.load_chart_file(folder / name)
+                self.assertEqual(loader.normalize_chart_notes(
+                    data, data["charts"][0]), expected)
+
+    def test_sm_negative_bpm_recovery_uses_new_bpm(self):
+        from stepmania_timing import SSCWarpTiming, convert_sm_timing
+        timing = convert_sm_timing(bpms=[(0, 120), (4, -120), (8, 240)],
+                                   stops=[], delays=[], offset=0)
+        self.assertEqual(timing["warps"], [(4, 12)])
+        clock = SSCWarpTiming(**timing)
+        self.assertFalse(clock.is_judgable(15))
+        self.assertTrue(clock.is_judgable(16))
+        self.assertEqual(clock.seconds(16), 2)
+        self.assertEqual(clock.seconds(17), 2.25)
+
+    def test_sm_positive_stop_repays_debt_and_leaves_surplus(self):
+        from stepmania_timing import SSCWarpTiming, convert_sm_timing
+        timing = convert_sm_timing(bpms=[(0, 120)],
+            stops=[(4, -2), (5, 2)], delays=[], offset=0)
+        self.assertEqual(timing["warps"], [(4, 1)])
+        self.assertEqual(timing["stops"], [(5, .5)])
+        clock = SSCWarpTiming(**timing)
+        self.assertFalse(clock.is_judgable(4))
+        self.assertTrue(clock.is_judgable(5))
+        self.assertEqual(clock.seconds(5), 2)
+        self.assertEqual(clock.seconds(6), 3)
+
+    def test_sm_positive_stop_inside_fast_warp_is_judgable(self):
+        from stepmania_timing import SSCWarpTiming, convert_sm_timing
+        timing = convert_sm_timing(bpms=[(0, 120), (4, 10000000), (8, 120)],
+            stops=[(6, .25)], delays=[], offset=0)
+        clock = SSCWarpTiming(**timing)
+        self.assertFalse(clock.is_judgable(4))
+        self.assertTrue(clock.is_judgable(6))
+        self.assertEqual(clock.seconds(6), 2)
+        self.assertFalse(clock.is_judgable(7))
+        self.assertEqual(clock.seconds(8), 2.25)
+
+    def test_sm_pre_zero_stop_adjusts_offset(self):
+        from stepmania_timing import SSCWarpTiming, convert_sm_timing
+        timing = convert_sm_timing(bpms=[(0, 120)], stops=[(-1, -.25)],
+                                   delays=[], offset=0)
+        self.assertEqual(timing["offset"], .25)
+        self.assertEqual(SSCWarpTiming(**timing).seconds(0), -.25)
+
+    def test_sm_terminal_warp_filters_remaining_rows(self):
+        from stepmania_timing import SSCWarpTiming, convert_sm_timing
+        for bpm in (-120, 10000000):
+            with self.subTest(bpm=bpm):
+                timing = convert_sm_timing(bpms=[(0, 120), (4, bpm)],
+                                           stops=[], delays=[], offset=0)
+                clock = SSCWarpTiming(**timing)
+                self.assertTrue(clock.is_judgable(3))
+                self.assertFalse(clock.is_judgable(4))
+                self.assertFalse(clock.is_judgable(1000))
+                self.assertEqual(clock.seconds(1000), 2)
+
+    def test_sm_freezes_and_row_notation_only_change_xdc1(self):
+        data = self.sm("1000\n0100\n0010\n0001,\n1000\n0100\n0010\n0001",
+                       timing="#FREEZES:96r=-1;\n")
+        self.assertEqual(data["stops"], [])
+        self.assertEqual(loader.normalize_chart_notes(data, data["charts"][0]),
+            [(0, 0, -1), (1, 500, -1), (0, 1000, -1), (1, 1500, -1),
+             (2, 2000, -1), (3, 2500, -1)])
+        old, _ = loader.convert_stepmania_chart(data, data["charts"][0])
+        self.assertEqual(len(old), 8)
+
+    def test_sm_initial_warp_and_zero_bpm(self):
+        from stepmania_timing import SSCWarpTiming, convert_sm_timing
+        clock = SSCWarpTiming(**convert_sm_timing(
+            bpms=[(0, -120), (2, 0), (4, 120)], stops=[], delays=[], offset=0))
+        self.assertFalse(clock.is_judgable(0))
+        self.assertFalse(clock.is_judgable(7))
+        self.assertTrue(clock.is_judgable(8))
+        self.assertEqual(clock.seconds(8), 0)
+
     def test_sm_warps_are_rejected_without_approximation(self):
         data = self.sm("1000\n0000\n0000\n0000",
                        timing="#WARPS:1=2;\n")

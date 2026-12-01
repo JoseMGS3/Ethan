@@ -2,7 +2,7 @@ from pathlib import Path
 import re
 
 import osu_file_parser as osu_parser
-from stepmania_timing import SSCWarpTiming
+from stepmania_timing import SSCWarpTiming, convert_sm_timing, sm_requires_warp_timing
 
 
 # ============================================================
@@ -475,6 +475,40 @@ def _parse_sm_chart(block, index):
 # CARGADOR .SM
 # ============================================================
 
+def _sm_xdc1_timing(text):
+    """Read SM timing aliases/row notation without changing Legacy fields."""
+    def pairs(raw):
+        result = []
+        for item in re.sub(r"//[^\n]*", "", raw or "").split(","):
+            if not item.strip():
+                continue
+            try:
+                beat, value = item.split("=")
+                beat = beat.strip()
+                number = float(beat.strip("rR"))
+                if beat != beat.strip("rR"):
+                    number /= 48.0
+                result.append((number, float(value)))
+            except ValueError:
+                continue
+        return result
+
+    # Etterna clears previous STOPS/FREEZES and BPMS on each tag.
+    def last_tag(pattern):
+        matches = re.findall(r"#(?:" + pattern + r")\s*:\s*(.*?);",
+                             text, flags=re.I | re.S)
+        return matches[-1] if matches else ""
+
+    bpms = pairs(last_tag("BPMS"))
+    stops = pairs(last_tag("STOPS|FREEZES"))
+    delays = pairs(last_tag("DELAYS"))
+    if not sm_requires_warp_timing(bpms, stops):
+        return None
+    return dict(bpms=bpms, stops=stops, delays=delays,
+                offset=_parse_float(_read_tag(text, "OFFSET")),
+                fakes=pairs(last_tag("FAKES")))
+
+
 def load_sm(path):
     text = _read_text(path)
 
@@ -534,6 +568,7 @@ def load_sm(path):
 
     return {
         "format": "sm",
+        "xdc1_sm_timing": _sm_xdc1_timing(text),
         "offset": offset,
         "bpms": bpms,
         "stops": stops,
@@ -1015,7 +1050,7 @@ def _normalize_stepmania_chart(data, chart):
     """Normalize one selected SM/SSC chart with its effective timing.
 
     Explicit SSC warps use Etterna-style elapsed time and judgeable rows.
-    SM warp conversion is not implemented here yet.
+    SM negative-time changes are converted into equivalent warp segments.
     """
     if chart is None:
         raise ValueError("Select an individual StepMania chart first")
@@ -1035,10 +1070,18 @@ def _normalize_stepmania_chart(data, chart):
             if "error" in warp_timing:
                 raise ValueError(warp_timing["error"])
             warp_clock = SSCWarpTiming(**warp_timing)
-    elif timing.get("warps"):
-        raise NotImplementedError(
-            "SM charts containing #WARPS are not yet supported"
-        )
+    else:
+        if timing.get("warps"):
+            raise NotImplementedError(
+                "Explicit #WARPS in SM are not supported; use SSC"
+            )
+        sm_timing = data.get("xdc1_sm_timing")
+        if sm_timing is None and sm_requires_warp_timing(
+                timing["bpms"], timing["stops"]):
+            sm_timing = {key: timing[key] for key in
+                         ("bpms", "stops", "delays", "offset")}
+        if sm_timing is not None:
+            warp_clock = SSCWarpTiming(**convert_sm_timing(**sm_timing))
 
     # Some simfiles contain isolated LN end symbols without their head.
     # An orphan tail is not a playable note; warn and keep all valid notes.

@@ -1,0 +1,26 @@
+#TITLE:Warp reference - negative STOP;
+#ARTIST:Ethan synthetic test;
+#OFFSET:0;
+#BPMS:0=120;
+#STOPS:4=-2;
+#NOTES:
+     dance-single:
+     Warp reference:
+     Hard:
+     10:
+     0,0,0,0,0:
+1000
+0100
+0010
+0001
+,
+1100
+0110
+0011
+1001
+,
+2000
+0100
+3001
+0010
+;

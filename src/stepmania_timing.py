@@ -111,3 +111,96 @@ class SSCWarpTiming:
         if self._in_segment(row, self.warp_starts, self.warps):
             return row in self.stops or row in self.delays
         return True
+
+# NotesLoaderSM.h: values strictly above this threshold are instant warps.
+FAST_BPM_WARP = 9999999.0
+
+
+def sm_requires_warp_timing(bpms, stops):
+    return (any(not math.isfinite(beat) or not math.isfinite(bpm)
+                or bpm <= 0 or bpm > FAST_BPM_WARP for beat, bpm in bpms)
+            or any(not math.isfinite(beat) or not math.isfinite(stop)
+                   or beat < 0 or stop < 0 for beat, stop in stops))
+
+
+def convert_sm_timing(*, bpms, stops, delays, offset, fakes=()):
+    """Convert legacy SM negative-time changes into ordinary timing segments.
+
+    Based on Etterna SMLoader::ProcessBPMsAndStops. While a warp is
+    active, negative travel accumulates a debt and positive travel or
+    stops repay it. Only surplus time becomes playable time.
+    """
+    if not math.isfinite(offset):
+        raise ValueError("Nonfinite SM offset")
+    for pairs in (bpms, stops, delays, fakes):
+        if any(not math.isfinite(b) or not math.isfinite(v) for b, v in pairs):
+            raise ValueError("Nonfinite SM timing segment")
+
+    bpm_changes = sorted(((b, v) for b, v in bpms if v != 0), key=lambda p: p[0])
+    stop_changes = sorted(((b, v) for b, v in stops if v != 0), key=lambda p: p[0])
+    offset -= sum(v for b, v in stop_changes if b < 0)
+
+    def normal(bpm):
+        return 0 < bpm <= FAST_BPM_WARP
+
+    initial = [v for b, v in bpm_changes if b <= 0]
+    future = [(b, v) for b, v in bpm_changes if b > 0]
+    bpm = initial[-1] if initial else (future[0][1] if future else 60.0)
+    # Supply a positive reference BPM even for a chart starting in a warp.
+    reference = bpm if normal(bpm) else next(
+        (v for _, v in future if normal(v)), 60.0)
+    out_bpms = [(0.0, reference)]
+    out_stops = []
+    out_warps = []
+    start = None if normal(bpm) else 0.0
+    pre_bpm = reference
+    debt = 0.0
+    prev = 0.0
+    events = [(b, 0, v) for b, v in future]
+    events += [(b, 1, v) for b, v in stop_changes if b >= 0]
+    events.sort(key=lambda event: (event[0], event[1]))
+
+    def emit_warp(end):
+        if end > start:
+            out_warps.append((start, end - start))
+        if normal(bpm) and bpm != pre_bpm:
+            out_bpms.append((start, bpm))
+
+    for beat, kind, value in events:
+        if start is not None and bpm <= FAST_BPM_WARP:
+            debt += (beat - prev) * 60.0 / bpm
+            if normal(bpm) and debt > 0:
+                emit_warp(beat - debt * bpm / 60.0)
+                start = None
+        prev = beat
+
+        if kind == 0:
+            if start is None:
+                if normal(value):
+                    out_bpms.append((beat, value))
+                else:
+                    start, pre_bpm, debt = beat, bpm, 0.0
+            bpm = value
+        elif start is None:
+            if value < 0:
+                start, pre_bpm, debt = beat, bpm, value
+            else:
+                out_stops.append((beat, value))
+        else:
+            debt += value
+            if value > 0 and debt > 0:
+                emit_warp(beat)
+                out_stops.append((beat, debt))
+                if normal(bpm):
+                    start = None
+                else:
+                    start, debt = beat, 0.0
+
+    if start is not None:
+        # An unrecovered negative/infinite BPM skips the rest of the chart.
+        end = prev - debt * bpm / 60.0 if normal(bpm) else 99999999.0
+        emit_warp(end)
+
+    return dict(bpms=out_bpms, stops=out_stops, delays=delays,
+                warps=out_warps, offset=offset, fakes=fakes)
+
