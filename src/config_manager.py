@@ -16,6 +16,7 @@ DEFAULT_CONFIG = {
     "show_dan_images": False,
     "difficulty_engine": "Legacy",
     "debug_mode": False,
+    "check_updates_on_startup": True,
     "include_long_notes": True,
     "main_window_geometry": "",
     "window_sizes": {
@@ -127,6 +128,10 @@ def _merge_defaults(data):
     debug_mode = data.get("debug_mode")
     if isinstance(debug_mode, bool):
         result["debug_mode"] = debug_mode
+
+    auto_updates = data.get("check_updates_on_startup")
+    if isinstance(auto_updates, bool):
+        result["check_updates_on_startup"] = auto_updates
 
     # Existing installations keep LNs enabled until the user toggles them.
     include_long_notes = data.get("include_long_notes")

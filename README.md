@@ -54,7 +54,7 @@ Other themes may be compatible, but their `ScreenSelectMusic` and `ScreenGamepla
 pip install -r requirements.txt
 ```
 
-2. On `main`/1.1.1, `build_windows.bat` produces the historical `dist/DanielEtterna.exe`. On `2.0-dev`, it compiles and packages XDC1 (Visual Studio Build Tools C++ required) and produces **`dist/Ethan.exe`**. Enable **Settings > General > Debug mode** below Engine to write the diagnostic log from the regular executable without restarting. A separate console build (`build_debug_windows.bat`, `dist/Ethan-Debug.exe`) remains optional.
+2. On `main`/1.1.1, `build_windows.bat` produces the historical `dist/DanielEtterna.exe`. On `2.0-dev`, it compiles and packages XDC1 (Visual Studio Build Tools C++ required) and produces **`dist/Ethan.exe`**. Enable **Settings > General > Debug mode** below Engine to open the native Windows console and write the diagnostic log from the regular executable without restarting. A separate console build (`build_debug_windows.bat`, `dist/Ethan-Debug.exe`) remains optional.
 
    If you prefer to build manually, run the following in the root.
    On `2.0-dev`, first run `build_xdc1.bat` to compile the new C++ engine:
@@ -62,7 +62,7 @@ pip install -r requirements.txt
 ```cmd
 build_xdc1.bat
 py scripts/prepare_reform_png.py
-pyinstaller --clean --noconfirm --onefile --windowed --name Ethan --icon "src/icon.ico" --add-data "src/icon.ico;." --add-data "src/nomenclatures/images;nomenclatures/images" --add-data "src/xdc1.exe;." src/daniel_etterna.py
+pyinstaller --clean --noconfirm --onefile --windowed --name Ethan --icon "src/icon.ico" --add-data "src/icon.ico;." --add-data "bridges;bridges" --add-data "src/nomenclatures/images;nomenclatures/images" --add-data "src/xdc1.exe;." src/daniel_etterna.py
 ```
 
    To keep the debug console, remove `--windowed`.
@@ -73,6 +73,25 @@ pyinstaller --clean --noconfirm --onefile --windowed --name Ethan --icon "src/ic
    automatically receive images uploaded to GitHub. Restart Options
    to refresh the Images sample.
 
+
+# Installation and updates
+
+In Settings > General choose your Etterna root, then open Bridges to select a
+theme and Install / Repair. Close Etterna first and restart it afterwards.
+The installer checks the selection and gameplay screen structures, supports
+direct Lua files, directories and inherited screens, and backs up changed
+files as .ethan-backup files. It does not modify parent themes or other actors.
+Unknown Lua structures are rejected. Theme compatibility still needs in-game
+verification; installation success is not proof of runtime compatibility.
+The fallback approach was inspired by [ManiaMapAnalyser's installer](https://github.com/LeoBlackMT/osumania_map_analyser/blob/67ac6a8ee64a79e854274365e323be8cd9291874/bridges/install-bridge.ps1).
+
+General > Updates checks the latest stable GitHub release by default at
+startup, or manually. It opens the release's assets page only after approval;
+it never installs or downloads automatically. APP_VERSION in
+src/update_checker.py must be bumped before publishing a new release.
+Use the Debug mode checkbox to close the allocated console (closing a console
+through Windows itself may terminate the attached application).
+The manual bridge installation below remains available.
 
 # INSTALATION
 

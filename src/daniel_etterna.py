@@ -3,6 +3,8 @@ import sys
 import json
 import time
 import threading
+import queue
+import webbrowser
 import ctypes
 import tkinter as tk
 import tkinter.font as tkfont
@@ -24,6 +26,9 @@ import dan_image_renderer
 import xdc1_adapter
 import etterna_xdc1_pipeline
 import debug_diagnostics
+import debug_console
+import bridge_installer
+import update_checker
 
 from graph_fast import FastGraph
 
@@ -36,7 +41,7 @@ def resource_path(relative_path):
 
 # --- Constants ---
 
-APP_VERSION = "1.1.1"
+APP_VERSION = update_checker.APP_VERSION
 TOSU_WS = "ws://localhost:24050/ws"
 
 # ============================================================
@@ -47,6 +52,11 @@ TOSU_WS = "ws://localhost:24050/ws"
 # Se carga desde:
 #   %LOCALAPPDATA%\DanielEtterna\config.json
 APP_CONFIG = config_manager.load_config()
+try:
+    debug_console.set_visible(debug_diagnostics.enabled or APP_CONFIG.get("debug_mode", False))
+except OSError:
+    pass  # debug.log remains available if a console cannot be allocated
+
 debug_diagnostics.configure(
     config_manager.get_config_dir(), APP_CONFIG.get("debug_mode", False),
 )
@@ -1953,6 +1963,50 @@ def _make_key_capture_entry(
     return entry
 
 
+
+_update_check_running = False
+
+
+def check_for_updates(manual=False, parent=None):
+    global _update_check_running
+    if _update_check_running:
+        if manual:
+            messagebox.showinfo(tr("updates"), tr("update_running"), parent=parent or root)
+        return
+    _update_check_running = True
+    results = queue.Queue()
+
+    def worker():
+        try:
+            results.put((update_checker.check_latest(APP_VERSION), None))
+        except Exception as exc:
+            results.put((None, str(exc)))
+
+    def poll():
+        global _update_check_running
+        try:
+            result, error = results.get_nowait()
+        except queue.Empty:
+            root.after(100, poll)
+            return
+        _update_check_running = False
+        owner = parent if parent is not None and parent.winfo_exists() else root
+        if error:
+            if manual:
+                messagebox.showerror(tr("updates"), tr("update_error", error=error), parent=owner)
+        elif result:
+            tag, url = result
+            # Native Windows yes/no message box. Yes opens the release assets.
+            if messagebox.askyesno(tr("update_available"),
+                    tr("update_prompt", current=APP_VERSION, latest=tag), parent=owner):
+                webbrowser.open(url)
+        elif manual:
+            messagebox.showinfo(tr("updates"), tr("update_current", version=APP_VERSION), parent=owner)
+
+    threading.Thread(target=worker, daemon=True).start()
+    root.after(100, poll)
+
+
 def open_settings(event=None):
     """Abre el menú de opciones."""
     global _settings_window
@@ -2124,9 +2178,12 @@ def open_settings(event=None):
         highlightthickness=0,
     )
 
+    bridges_tab = tk.Frame(content_host, bg=BG_COLOR, bd=0, highlightthickness=0)
+
     for tab in (
         general_tab,
         skins_tab,
+        bridges_tab,
     ):
         tab.place(
             x=0,
@@ -2141,13 +2198,11 @@ def open_settings(event=None):
     def _show_settings_tab(name):
         nonlocal active_settings_tab
         active_settings_tab = name
-        selected = (
-            general_tab
-            if name == "general"
-            else skins_tab
-        )
+        selected = {"general": general_tab, "skins": skins_tab, "bridges": bridges_tab}[name]
 
         selected.tkraise()
+        if name == "bridges":
+            _refresh_bridge_themes()
         if name == "skins":
             chosen = nomenclature_var.get()
             if chosen not in nomenclature_names:
@@ -2230,6 +2285,13 @@ def open_settings(event=None):
     tab_buttons["skins"].pack(
         side="left",
     )
+
+    tab_buttons["bridges"] = tk.Button(
+        tabs_bar, text=tr("bridges_tab"), command=lambda: _show_settings_tab("bridges"),
+        bg="#151515", fg=muted, activebackground="#222222", activeforeground=fg,
+        relief="flat", bd=0, font=tab_button_font, padx=24, pady=11,
+    )
+    tab_buttons["bridges"].pack(side="left", padx=(10, 0))
 
     # --------------------------------------------------------
     # SKINS — always-visible selection cards, no combobox
@@ -3041,6 +3103,66 @@ def open_settings(event=None):
     debug_hint.grid(row=17, column=0, columnspan=3, sticky="ew",
                     padx=10, pady=(0, 5))
 
+
+    # Bridges uses the current Etterna path from General, including unsaved edits.
+    bridge_theme = tk.StringVar(master=win)
+    bridge_status = tk.StringVar(master=win)
+    tk.Label(bridges_tab, text=tr("bridges_tab"), bg=BG_COLOR, fg=fg,
+             font=title_font).pack(anchor="w", padx=10, pady=(10, 6))
+    tk.Label(bridges_tab, text=tr("bridges_hint"), bg=BG_COLOR, fg=muted,
+             font=small_font, justify="left", wraplength=490).pack(anchor="w", padx=10)
+    bridge_picker = ttk.Combobox(bridges_tab, textvariable=bridge_theme,
+                                 state="readonly", font=normal_font)
+    bridge_picker.pack(fill="x", padx=10, pady=12)
+    tk.Label(bridges_tab, textvariable=bridge_status, bg=BG_COLOR, fg=fg,
+             justify="left", anchor="w", wraplength=490, font=normal_font
+             ).pack(fill="x", padx=10, pady=10)
+
+    def _bridge_check(event=None):
+        try:
+            changes = bridge_installer.plan(path_var.get().strip(), bridge_theme.get())
+            bridge_status.set(tr("bridges_needed" if changes else "bridges_installed",
+                                 count=len(changes)))
+            install_bridge_button.configure(state="normal" if changes else "disabled")
+        except (OSError, ValueError, UnicodeError, bridge_installer.configparser.Error) as exc:
+            bridge_status.set(tr("bridges_unsupported", error=exc))
+            install_bridge_button.configure(state="disabled")
+
+    def _refresh_bridge_themes():
+        try:
+            names = bridge_installer.themes(path_var.get().strip())
+            bridge_picker.configure(values=names)
+            if bridge_theme.get() not in names:
+                bridge_theme.set(bridge_installer.preferred_theme(path_var.get().strip(), names))
+        except (OSError, ValueError) as exc:
+            bridge_picker.configure(values=[])
+            bridge_theme.set("")
+            bridge_status.set(str(exc))
+            install_bridge_button.configure(state="disabled")
+            return
+        _bridge_check()
+
+    def _install_bridges():
+        if not messagebox.askyesno(tr("bridges_tab"),
+                tr("bridges_confirm", theme=bridge_theme.get()), parent=win):
+            return
+        try:
+            bridge_installer.install(path_var.get().strip(), bridge_theme.get())
+            _bridge_check()
+            messagebox.showinfo(tr("bridges_tab"), tr("bridges_restart"), parent=win)
+        except (OSError, ValueError, UnicodeError, bridge_installer.configparser.Error) as exc:
+            messagebox.showerror(tr("bridges_tab"), str(exc), parent=win)
+            _bridge_check()
+
+    bridge_picker.bind("<<ComboboxSelected>>", _bridge_check)
+    tk.Button(bridges_tab, text=tr("bridges_refresh"), command=_refresh_bridge_themes,
+              bg=button_bg, fg=fg, font=normal_font, relief="flat"
+              ).pack(fill="x", padx=10, pady=5)
+    install_bridge_button = tk.Button(
+        bridges_tab, text=tr("bridges_install"), command=_install_bridges,
+        bg="#FFFFFF", fg="#000000", font=normal_font, relief="flat", state="disabled")
+    install_bridge_button.pack(fill="x", padx=10, pady=5)
+
     # --------------------------------------------------------
     # CREDITS / FOOTER
     # --------------------------------------------------------
@@ -3133,6 +3255,19 @@ def open_settings(event=None):
         padx=10,
         pady=(8, 5),
     )
+
+    # Updates is the last section in General.
+    tk.Label(general_content, text=tr("updates") + " — " + APP_VERSION,
+             bg=BG_COLOR, fg=fg, font=normal_font, anchor="w"
+             ).grid(row=23, column=0, columnspan=3, sticky="ew", padx=10, pady=(10, 2))
+    auto_updates_var = tk.BooleanVar(master=win, value=APP_CONFIG.get("check_updates_on_startup", True))
+    tk.Checkbutton(general_content, text=tr("updates_startup"), variable=auto_updates_var,
+                   bg=BG_COLOR, fg=fg, selectcolor="#343434", activebackground=BG_COLOR,
+                   activeforeground=fg, font=normal_font, anchor="w", bd=0
+                   ).grid(row=24, column=0, columnspan=3, sticky="ew", padx=10)
+    tk.Button(general_content, text=tr("updates_check"), command=lambda: check_for_updates(True, win),
+              bg=button_bg, fg=fg, font=normal_font, relief="flat"
+              ).grid(row=25, column=0, columnspan=3, sticky="ew", padx=10, pady=(4, 8))
 
     # --------------------------------------------------------
     # GUARDAR / CANCELAR
@@ -3285,6 +3420,7 @@ def open_settings(event=None):
             "show_dan_images": bool(show_dan_images_var.get()),
             "difficulty_engine": engine_var.get(),
             "debug_mode": bool(debug_mode_var.get()),
+            "check_updates_on_startup": bool(auto_updates_var.get()),
             "include_long_notes": APP_CONFIG.get("include_long_notes", True),
             "main_window_geometry": APP_CONFIG.get("main_window_geometry", ""),
             "window_sizes": dict(APP_CONFIG.get("window_sizes", {})),
@@ -3318,6 +3454,12 @@ def open_settings(event=None):
         debug_diagnostics.set_enabled(
             config_manager.get_config_dir(), new_config["debug_mode"],
         )
+        try:
+            debug_console.set_visible(new_config["debug_mode"])
+            if new_config["debug_mode"]:
+                debug_diagnostics.emit("[Debug] Console enabled")
+        except OSError as exc:
+            messagebox.showwarning(tr("debug_mode"), str(exc), parent=win)
         if calculation_changed:
             last_state = None
             _last_sr = None
@@ -3383,7 +3525,7 @@ def open_settings(event=None):
         highlightthickness=0,
     )
     button_bar.grid(
-        row=23,
+        row=26,
         column=0,
         columnspan=3,
         sticky="e",
@@ -3470,6 +3612,13 @@ def open_settings(event=None):
         pady=5,
     )
     skins_save_button.pack(side="left")
+
+    bridge_buttons = tk.Frame(bridges_tab, bg=BG_COLOR)
+    bridge_buttons.pack(side="bottom", anchor="e", padx=10, pady=8)
+    tk.Button(bridge_buttons, text=tr("cancel"), command=_on_close,
+              bg=button_bg, fg=fg, font=small_font, relief="flat").pack(side="left", padx=8)
+    tk.Button(bridge_buttons, text=tr("save"), command=_save_settings,
+              bg="#FFFFFF", fg="#000000", font=small_font, relief="flat").pack(side="left")
 
     # --------------------------------------------------------
     # RESPONSIVE RESIZE
@@ -5616,5 +5765,8 @@ root.after(
     16,
     _tick
 )
+
+if APP_CONFIG.get("check_updates_on_startup", True):
+    root.after(1200, check_for_updates)
 
 root.mainloop()

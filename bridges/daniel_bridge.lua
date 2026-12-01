@@ -1,6 +1,19 @@
 local OUTPUT_FILE = "Save/DanielBridge.txt"
 
 
+local function getRate()
+    local ok, value = pcall(function()
+        if type(getCurRateValue) == "function" then
+            return getCurRateValue()
+        end
+        return GAMESTATE:GetSongOptionsObject("ModsLevel_Current"):MusicRate()
+    end)
+    if ok and type(value) == "number" and value > 0 then
+        return value
+    end
+    return 1
+end
+
 local function writeDanielState(song, steps)
 
     if song == nil then
@@ -49,7 +62,7 @@ local function writeDanielState(song, steps)
     end
 
 
-    local rate = getCurRateValue()
+    local rate = getRate()
 	
 	local msd_overall = 0
 	local msd_stream = 0
@@ -151,6 +164,14 @@ return Def.ActorFrame {
 
     end,
 
+
+    CurrentSongChangedMessageCommand = function(self)
+        writeDanielState(GAMESTATE:GetCurrentSong(), GAMESTATE:GetCurrentSteps())
+    end,
+
+    CurrentStepsChangedMessageCommand = function(self)
+        writeDanielState(GAMESTATE:GetCurrentSong(), GAMESTATE:GetCurrentSteps())
+    end,
 
     ChangedStepsMessageCommand = function(self, params)
 

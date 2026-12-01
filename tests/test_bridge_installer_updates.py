@@ -1,0 +1,99 @@
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+import bridge_installer as bridges
+import update_checker as updates
+import config_manager
+
+
+class BridgeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        (self.root / "Save").mkdir()
+        self.theme = self.root / "Themes" / "Rebirth"
+        self.bg = self.theme / "BGAnimations"
+        self.bg.mkdir(parents=True)
+
+    def screen(self, screen, raw='local t = Def.ActorFrame {}\nreturn t\n', direct=False, bg=None):
+        bg = bg or self.bg
+        target = bg / (screen + ".lua") if direct else bg / screen / "default.lua"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw.encode("utf-8"))
+        return target
+
+    def test_install_repair_is_idempotent_and_preserves_other_hooks(self):
+        select = self.screen("ScreenSelectMusic decorations",
+            'local t = Def.ActorFrame {}\r\nt[#t+1] = LoadActor("mma_bridge.lua")\r\nreturn t\r\n')
+        self.screen("ScreenGameplay overlay", direct=True)
+        original = select.read_bytes()
+        self.assertEqual(len(bridges.plan(self.root, "Rebirth")), 5)
+        self.assertEqual(select.read_bytes(), original)
+        self.assertEqual(bridges.install(self.root, "Rebirth"), 5)
+        self.assertEqual(select.with_name("default.lua.ethan-backup").read_bytes(), original)
+        self.assertIn(b'mma_bridge.lua', select.read_bytes())
+        self.assertIn(b'\r\n', select.read_bytes())
+        self.assertEqual(bridges.install(self.root, "Rebirth"), 0)
+        (select.parent / "daniel_bridge.lua").write_text("old")
+        self.assertEqual(bridges.install(self.root, "Rebirth"), 1)
+        self.assertEqual(bridges.plan(self.root, "Rebirth"), {})
+
+    def test_inherited_screen_keeps_parent_untouched(self):
+        self.screen("ScreenSelectMusic decorations")
+        (self.theme / "metrics.ini").write_text("[Global]\nFallbackTheme=Parent\n")
+        parent = self.screen("ScreenGameplay overlay", direct=True,
+                             bg=self.root / "Themes" / "Parent" / "BGAnimations")
+        original = parent.read_bytes()
+        bridges.install(self.root, "Rebirth")
+        wrapper = self.bg / "ScreenGameplay overlay" / "default.lua"
+        self.assertIn(b'/Themes/Parent/BGAnimations/ScreenGameplay overlay.lua', wrapper.read_bytes())
+        self.assertIn(b'daniel_gameplay_bridge.lua', wrapper.read_bytes())
+        self.assertEqual(parent.read_bytes(), original)
+        self.assertEqual(bridges.install(self.root, "Rebirth"), 0)
+
+    def test_unknown_lua_does_not_modify_any_files(self):
+        select = self.screen("ScreenSelectMusic decorations")
+        self.screen("ScreenGameplay overlay", "return Def.ActorFrame {}\n")
+        before = select.read_bytes()
+        with self.assertRaises(ValueError):
+            bridges.install(self.root, "Rebirth")
+        self.assertEqual(select.read_bytes(), before)
+        self.assertFalse((select.parent / "daniel_bridge.lua").exists())
+
+    def test_preferences(self):
+        (self.root / "Save" / "Preferences.ini").write_text("[Options]\nTheme=Other\n")
+        (self.root / "Themes" / "Other").mkdir()
+        self.assertEqual(bridges.preferred_theme(self.root, bridges.themes(self.root)), "Other")
+
+
+class UpdateTests(unittest.TestCase):
+    def test_version_and_release_page(self):
+        for tag, expected in [("v1.1.1", None), ("v2.0.0", None),
+                              ("v2.10.0", "v2.10.0")]:
+            with patch.object(updates, "urlopen", return_value=io.BytesIO(
+                    json.dumps({"tag_name": tag}).encode())):
+                result = updates.check_latest()
+                if expected:
+                    self.assertEqual(result, (tag,
+                        "https://github.com/JoseMGS3/DanielEtterna/releases/tag/" + tag + "#assets"))
+                else:
+                    self.assertIsNone(result)
+
+    def test_updates_config(self):
+        self.assertTrue(config_manager._merge_defaults({})["check_updates_on_startup"])
+        self.assertFalse(config_manager._merge_defaults(
+            {"check_updates_on_startup": False})["check_updates_on_startup"])
+        self.assertTrue(config_manager._merge_defaults(
+            {"check_updates_on_startup": "false"})["check_updates_on_startup"])
+
+
+if __name__ == "__main__":
+    unittest.main()

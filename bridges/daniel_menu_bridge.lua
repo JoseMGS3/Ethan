@@ -5,15 +5,15 @@ local elapsed = 0
 
 
 local function getRate()
-
     local ok, value = pcall(function()
-        return getCurRateValue()
+        if type(getCurRateValue) == "function" then
+            return getCurRateValue()
+        end
+        return GAMESTATE:GetSongOptionsObject("ModsLevel_Current"):MusicRate()
     end)
-
     if ok and type(value) == "number" and value > 0 then
         return value
     end
-
     return 1
 end
 

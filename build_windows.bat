@@ -40,6 +40,7 @@ echo Packaging the app, SVGs, PNGs and WebP images...
 py -m PyInstaller --clean --noconfirm --onefile %APP_WINDOW_MODE% --name %APP_BINARY_NAME% ^
   --icon "src\icon.ico" ^
   --add-data "src\icon.ico;." ^
+  --add-data "bridges;bridges" ^
   --add-data "src\xdc1.exe;." ^
   --add-data "src\nomenclatures\images;nomenclatures\images" ^
   src\daniel_etterna.py
