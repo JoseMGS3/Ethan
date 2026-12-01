@@ -26,6 +26,7 @@ import nomenclature_manager
 import dan_image_renderer
 import xdc1_adapter
 import etterna_xdc1_pipeline
+import playback_clock
 import debug_diagnostics
 import debug_console
 import bridge_installer
@@ -244,6 +245,7 @@ _last_loading_dot = 0.0
 _debug_last_heartbeat = 0.0
 
 current_strain_data = None
+_published_graph_state = None
 current_msd_data = None
 current_native_msd = None
 
@@ -300,6 +302,7 @@ def _set_etterna_root(path_value):
     global current_map
     global current_native_msd
     global current_strain_data
+    global _published_graph_state
     global current_msd_data
     global _last_sr
     global gameplay_active
@@ -345,6 +348,7 @@ def _set_etterna_root(path_value):
     current_map = None
     current_native_msd = None
     current_strain_data = None
+    _published_graph_state = None
     current_msd_data = None
     _last_sr = None
     gameplay_active = False
@@ -825,7 +829,8 @@ def _clear_connection_screen():
 
 
 def _clear_normal_ui():
-    global text_items, msd_items, accent_bar
+    global text_items, msd_items, accent_bar, _published_graph_state
+    _published_graph_state = None
 
     for item in text_items:
         canvas.delete(item)
@@ -1350,7 +1355,8 @@ def _rebuild_graph(width, height):
     )
 
     # Restaurar los datos que ya estaban calculados.
-    strain_data = current_strain_data
+    strain_data = (current_strain_data if
+                   _published_graph_state == _calculation_snapshot() else None)
 
     if (
         strain_data is not None
@@ -3908,84 +3914,7 @@ def _tick():
     # GRAFICO
     # ========================================================
 
-    if connection_phase == "ready":
-
-        with lock:
-
-            gp_music = gameplay_music_ms
-            gp_recv = gameplay_receive_time
-            gp_rate = gameplay_rate
-            gp_active = gameplay_active
-
-            mn_music = menu_music_ms
-            mn_start = menu_sample_start_ms
-            mn_recv = menu_receive_time
-            mn_rate = menu_rate
-
-
-        # ====================================================
-        # GAMEPLAY
-        # ====================================================
-
-        gameplay_fresh = (
-            gp_active
-            and gp_recv > 0
-            and (now - gp_recv) < 0.40
-        )
-
-
-        if gameplay_fresh:
-
-            position_ms = etterna_xdc1_pipeline.chart_position_ms(
-                gp_music, gp_rate, now - gp_recv,
-            )
-
-
-            graph.update_position(
-                position_ms,
-                "NM"
-            )
-
-
-        # ====================================================
-        # MENU / PREVIEW
-        # ====================================================
-
-        else:
-
-            menu_fresh = (
-                mn_recv > 0
-                and (now - mn_recv) < 0.40
-            )
-
-
-            if menu_fresh:
-
-                if mn_rate <= 0:
-                    mn_rate = 1.0
-
-                # GAMESTATE:GetCurMusicSeconds() entrega la
-                # posicion actual de la musica en segundos de
-                # la fuente original.
-                #
-                # Como el chart que recibe Daniel ya fue
-                # comprimido por rate (timestamp / rate),
-                # la posicion del cursor debe usar exactamente
-                # la misma transformacion.
-                #
-                # No reconstruimos el tiempo a partir de
-                # sample_start: usamos directamente el reloj
-                # actual de Etterna.
-
-                position_ms = etterna_xdc1_pipeline.chart_position_ms(
-                    mn_music, mn_rate, now - mn_recv,
-                )
-
-
-                graph.update_position(
-                    position_ms,
-                    "NM"
-                )
+    _update_etterna_cursor(now)
 
 
     root.after(
@@ -4838,12 +4767,10 @@ def _show_graph_if_full():
 
 # --- Calculation loop ---
 
-def _bridge_diagnostics(chart_rate, now=None):
-    """Collect bridge age/rate from the same clock source as the graph."""
-    if now is None:
-        now = time.monotonic()
+def _bridge_clock_snapshot():
+    """Read both clocks together to avoid mixing samples from two updates."""
     with lock:
-        health = {
+        return {
             "menu_time": menu_music_ms,
             "menu_rate": menu_rate,
             "menu_received": menu_receive_time,
@@ -4852,6 +4779,29 @@ def _bridge_diagnostics(chart_rate, now=None):
             "gameplay_received": gameplay_receive_time,
             "gameplay_active": gameplay_active,
         }
+
+
+def _update_etterna_cursor(now):
+    # Only move the graph that actually belongs to the current selection.
+    state = _published_graph_state
+    if connection_phase != "ready" or state is None or current_strain_data is None:
+        return
+    if state != _calculation_snapshot():
+        return
+    sample = playback_clock.select_bridge_clock(
+        now=now, **_bridge_clock_snapshot(),
+    )
+    position = playback_clock.aligned_cursor_ms(sample, state[5])
+    if position is not None and state == _calculation_snapshot():
+        graph.update_position(position, "NM")
+
+
+def _bridge_diagnostics(chart_rate, now=None):
+    """Collect bridge age/rate from the same clock source as the graph."""
+    if now is None:
+        now = time.monotonic()
+    health = _bridge_clock_snapshot()
+    with lock:
         values = current_strain_data
         first = (
             float(values[0][0]) if values is not None
@@ -4881,18 +4831,22 @@ def _calculation_snapshot():
 
 def _publish_calculation(state, times, strain, label, numeric):
     """Only draw data for the currently selected chart and engine."""
+    global _published_graph_state
     if connection_phase != "ready" or state != _calculation_snapshot():
         return
     graph.set_data(times, strain)
     graph.set_color(current_bar_color)
+    _published_graph_state = state
     if current_mode == MODE_FULL:
         _show_graph_if_full()
     update_dan_text(label, numeric)
 
 
 def _publish_calculation_error(state, detail):
+    global _published_graph_state
     if connection_phase != "ready" or state != _calculation_snapshot():
         return
+    _published_graph_state = None
     update_dan_text("Invalid Beatmap", detail)
 
 
@@ -5263,6 +5217,8 @@ def calculation_loop():
                         difficulty=difficulty,
                         rate=rate,
                         note_counts=source_counts,
+                        effective_notes=(xdc1_result["note_stats"]
+                                         if xdc1_result is not None else None),
                         rating=SR,
                         calc_ms=engine_elapsed_ms,
                         total_ms=(time.perf_counter() - diagnostic_started) * 1000.0,

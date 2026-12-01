@@ -31,6 +31,36 @@ class EtternaPipelineTests(unittest.TestCase):
         self.assertEqual(pipeline.chart_position_ms(-500, 1.5), -500 / 1.5)
         self.assertEqual(pipeline.chart_position_ms(1000, 1, -1), 1000)
 
+    def test_warp_fixture_cursor_and_effective_notes_align_across_rates(self):
+        import playback_clock
+        folder = ROOT / "tests" / "fixtures"
+        for name in ("warp_explicit.ssc", "warp_negative_bpm.sm",
+                     "warp_negative_stop.sm", "warp_fast_bpm.sm"):
+            data = chart_loader.load_chart_file(folder / name)
+            for rate in (.8, 1, 1.25):
+                for ln in (True, False):
+                    with self.subTest(name=name, rate=rate, ln=ln):
+                        result = pipeline.analyze_etterna_chart(
+                            data, data["charts"][0], rate=rate, include_long_notes=ln)
+                        stats = result["note_stats"]
+                        self.assertEqual(stats["playable_heads"], 8)
+                        self.assertEqual(stats["engine_heads"], 8)
+                        self.assertEqual(stats["engine_lns"], int(ln))
+                        self.assertEqual(stats["merged_heads"], 0)
+                        self.assertEqual(stats["last_event_ms"], math.floor(3500 / rate))
+                        # Source audio position at the warp destination is 2s.
+                        # No additional skip belongs in the cursor calculation.
+                        for source in ("menu", "gameplay"):
+                            sample = playback_clock.select_bridge_clock(
+                                now=10, menu_time=2000, menu_rate=rate,
+                                menu_received=10, gameplay_time=2000,
+                                gameplay_rate=rate, gameplay_received=10,
+                                gameplay_active=source == "gameplay")
+                            cursor = playback_clock.aligned_cursor_ms(sample, rate)
+                            self.assertAlmostEqual(cursor, 2000 / rate)
+                            self.assertLessEqual(result["times"][0], cursor)
+                            self.assertGreaterEqual(result["times"][-1], cursor)
+
     def test_bridge_rate_and_stepstype_safety(self):
         for raw in ("1.5", 0.75, 1):
             self.assertEqual(pipeline.normalize_bridge_rate(raw), float(raw))

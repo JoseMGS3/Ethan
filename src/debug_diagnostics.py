@@ -14,6 +14,7 @@ import traceback
 from collections import OrderedDict
 
 import chart_loader
+import playback_clock
 
 
 enabled = (
@@ -126,30 +127,20 @@ def bridge_health(*, connection, chart_rate, now, menu_time=0.0,
     before comparing with the rated graph. This checks *only* metadata
     consistency; visual synchronization needs a manual in-game check.
     """
-    def age(received):
-        return max(0.0, now - received) if received > 0 else None
-
-    gp_age = age(gameplay_received)
-    mn_age = age(menu_received)
-    if gameplay_active and gp_age is not None and gp_age < 0.4:
-        source, sample_age, music, rate = (
-            "Gameplay", gp_age, gameplay_time, gameplay_rate
-        )
-    elif mn_age is not None and mn_age < 0.4:
-        source, sample_age, music, rate = (
-            "Menu/Preview", mn_age, menu_time, menu_rate
-        )
-    else:
-        source, sample_age, music, rate = "No fresh sample", None, None, None
-
-    position = None
-    if rate is not None and rate > 0:
-        position = music / rate + sample_age * 1000.0
+    sample = playback_clock.select_bridge_clock(
+        now=now, menu_time=menu_time, menu_rate=menu_rate,
+        menu_received=menu_received, gameplay_time=gameplay_time,
+        gameplay_rate=gameplay_rate, gameplay_received=gameplay_received,
+        gameplay_active=gameplay_active,
+    )
+    source, sample_age, _, rate = sample
+    position = (playback_clock.aligned_cursor_ms(sample, chart_rate)
+                if connection == "ready" else None)
     if connection != "ready":
         status = "Disconnected / waiting for chart"
     elif rate is None:
         status = "Waiting for fresh bridge clock"
-    elif abs(chart_rate - rate) > 0.005:
+    elif not playback_clock.rates_match(chart_rate, rate):
         status = "RATE MISMATCH (inspect bridge/selected chart)"
     else:
         status = "Rate aligned (visual synchronization NOT verified)"
@@ -184,7 +175,7 @@ def _bridge_text(bridge):
 def report_calculation(*, engine, path, difficulty, rate, note_counts,
                        rating, calc_ms, total_ms, graph_points,
                        bridge, rice=None, skillsets=None, status="Ready",
-                       subprocess_ms=None):
+                       subprocess_ms=None, effective_notes=None):
     if not enabled:
         return
     unit = "Dan" if engine == "XDC1" else "Legacy SR (stars)"
@@ -197,6 +188,15 @@ def report_calculation(*, engine, path, difficulty, rate, note_counts,
         f" | XDC1 subprocess: {subprocess_ms:.1f} ms"
         if subprocess_ms is not None else ""
     )
+    effective_line = (
+        f"  XDC1 playable heads: {effective_notes['playable_heads']}"
+        f" | Engine heads: {effective_notes['engine_heads']}"
+        f" | Engine LNs: {effective_notes['engine_lns']}"
+        f" | Merged heads: {effective_notes['merged_heads']}\n"
+        f"  First head: {effective_notes['first_head_ms']} ms"
+        f" | Last event: {effective_notes['last_event_ms']} ms\n"
+        if effective_notes is not None else ""
+    )
     emit(
         "[Ethan Debug]\n"
         f"  Engine: {engine} | Status: {status}\n"
@@ -207,6 +207,7 @@ def report_calculation(*, engine, path, difficulty, rate, note_counts,
         f"  Taps: {note_counts['taps']} | Holds: {note_counts['holds']}"
         f" | Rolls: {note_counts['rolls']}"
         f" | Total heads: {note_counts['total']}\n"
+        + effective_line +
         "[Calculation]\n"
         f"  Rating: {rating:.3f} {unit}{rice_line}\n"
         f"  Engine time: {calc_ms:.1f} ms"

@@ -150,6 +150,16 @@ class HiddenGraphRenderingTests(unittest.TestCase):
         graph._rebuild_images.assert_called_once_with()
         self.assertEqual(graph._t_max, 400.0)
 
+    def test_replacing_graph_data_drops_previous_cursor(self):
+        graph, _canvas, _photo = self.make_graph()
+        graph.hide()
+        graph.set_data([0, 100, 200], [1, 1, 1])
+        graph.update_position(150)
+        graph.set_data([0, 200, 400], [2, 2, 2])
+        self.assertIsNone(graph._last_position)
+        graph.show()
+        self.assertIsNone(graph._last_position)
+
     def test_hidden_without_data_never_renders_image(self):
         graph, _canvas, photo = self.make_graph()
         graph.hide()

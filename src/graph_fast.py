@@ -78,6 +78,7 @@ class FastGraph:
         self._strain = np.asarray(strain, dtype=float)
         self._data_dirty = True
         self._last_split_px = -1
+        self._last_position = None
         self.clear_all_pause_markers()
         if not self._visible:
             return

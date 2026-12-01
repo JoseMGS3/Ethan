@@ -11,6 +11,7 @@ import numpy as np
 import algorithm
 import chart_loader
 import xdc1_adapter
+from playback_clock import chart_position_ms
 
 
 XDC1_SKILLSETS = (
@@ -96,23 +97,6 @@ def select_stepmania_chart(data, difficulty, meter, description="",
     return matches[0] if len(matches) == 1 else None
 
 
-def chart_position_ms(music_ms, rate, elapsed_seconds=0.0):
-    """Map Etterna's original song clock onto a rate-adjusted graph.
-
-    The menu/gameplay Lua bridges write song seconds (not wall time).
-    XDC1 receives note timestamps divided by rate. Therefore both
-    clocks must use (song_ms / rate). Only the extrapolation since
-    the most recent bridge sample advances at 1x real time.
-    """
-    values = (music_ms, rate, elapsed_seconds)
-    if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
-               and math.isfinite(v) for v in values):
-        raise ValueError("Non-finite Etterna playback data")
-    if rate <= 0:
-        raise ValueError("Etterna playback rate must be positive")
-    return music_ms / rate + max(0.0, elapsed_seconds) * 1000.0
-
-
 def relevant_xdc1_skillsets(overall_raw, skillsets_raw):
     """Match original Daniel 2.x: top skillset plus near-overall peers.
 
@@ -173,7 +157,19 @@ def analyze_etterna_chart(data, selected_chart=None, *, rate=1.0,
         notes, rate=rate, include_long_notes=include_long_notes, tap_marker=None,
     )
     rated_notes = remap_xdc1_columns(rated_notes, column_layout)
+    before_merge = len(rated_notes)
     rated_notes = xdc1_adapter.canonicalize_notes(rated_notes, tap_marker=None)
+    note_stats = {
+        "playable_heads": len(notes),
+        "engine_heads": len(rated_notes),
+        "engine_lns": sum(tail is not None for _, _, tail in rated_notes),
+        "merged_heads": before_merge - len(rated_notes),
+        "first_head_ms": rated_notes[0][1] if rated_notes else None,
+        "last_event_ms": max(
+            (head if tail is None else tail for _, head, tail in rated_notes),
+            default=None,
+        ),
+    }
     result = xdc1_adapter.analyze_notes(
         rated_notes, executable=executable, tap_marker=None,
     )
@@ -207,4 +203,5 @@ def analyze_etterna_chart(data, selected_chart=None, *, rate=1.0,
             result["rating_raw"], skills_raw,
         ),
         "details": result,
+        "note_stats": note_stats,
     }

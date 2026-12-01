@@ -151,7 +151,7 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         self.assertNotIn('column_layout=xdc1_column_layout,', source)
         self.assertNotIn('APP_CONFIG.get("xdc1_column_layout", "standard")', source)
         self.assertIn("etterna_xdc1_pipeline.analyze_etterna_chart(", source)
-        self.assertIn("etterna_xdc1_pipeline.chart_position_ms(", source)
+        self.assertIn("playback_clock.aligned_cursor_ms(", source)
         self.assertIn("def _calculation_snapshot():", source)
         self.assertIn("def _publish_calculation(state,", source)
         self.assertIn("def _publish_calculation_error(state, detail):", source)
@@ -299,6 +299,42 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         env["_publish_calculation"](tuple(active_snapshot),
                                     [0, 100], [0, 2], "Mid-Beta", 12.5)
         update_dan_text.assert_not_called()
+
+    def test_cursor_does_not_advance_stale_graph_or_wrong_rate(self):
+        from unittest.mock import Mock
+        import playback_clock
+        method = next(node for node in self.tree.body
+                      if isinstance(node, ast.FunctionDef)
+                      and node.name == "_update_etterna_cursor")
+        state = ("song.ssc", "Hard", 10, "", "dance-single", 1.25, "XDC1", True, 0)
+        current = list(state)
+        clock = {"menu_time": 2000, "menu_rate": 1.25, "menu_received": 10.0}
+        env = {
+            "connection_phase": "ready", "_published_graph_state": state,
+            "current_strain_data": ([0, 2000], [1, 2]),
+            "_calculation_snapshot": lambda: tuple(current),
+            "_bridge_clock_snapshot": lambda: clock,
+            "playback_clock": playback_clock, "graph": Mock(),
+        }
+        exec(compile(ast.fix_missing_locations(ast.Module(
+            body=[method], type_ignores=[])), "<cursor guard>", "exec"), env)
+        update = env["_update_etterna_cursor"]
+        update(10.0)
+        env["graph"].update_position.assert_called_once_with(1600.0, "NM")
+        env["graph"].reset_mock()
+        clock["menu_rate"] = 1.5
+        update(10.0)
+        env["graph"].update_position.assert_not_called()
+        clock["menu_rate"] = 1.25
+        current[5] = 1.5
+        update(10.0)
+        env["graph"].update_position.assert_not_called()
+        current[5] = 1.25
+        update(11.0)
+        env["graph"].update_position.assert_not_called()
+        current[8] = 1
+        update(10.0)
+        env["graph"].update_position.assert_not_called()
 
     def test_both_languages_have_correct_engines(self):
         self.assertEqual(i18n.t("difficulty_engine", "en"), "Engine")

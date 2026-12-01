@@ -86,6 +86,7 @@ class DebugDiagnosticsTests(unittest.TestCase):
         )
         self.assertEqual(gameplay["source"], "Gameplay")
         self.assertIn("RATE MISMATCH", gameplay["clock_status"])
+        self.assertIsNone(gameplay["cursor_ms"])
 
         stale = debug.bridge_health(
             connection="ready", chart_rate=1.25, now=10,
@@ -102,6 +103,9 @@ class DebugDiagnosticsTests(unittest.TestCase):
                     engine="XDC1", path="example.ssc", difficulty="Challenge",
                     rate=1.25,
                     note_counts={"taps": 90, "holds": 8, "rolls": 2, "total": 100},
+                    effective_notes={"playable_heads": 80, "engine_heads": 78,
+                                     "engine_lns": 10, "merged_heads": 2,
+                                     "first_head_ms": 0, "last_event_ms": 5000},
                     rating=14.3, rice=13.0, calc_ms=42.7, total_ms=51.2,
                     subprocess_ms=31.4,
                     graph_points=350,
@@ -116,7 +120,8 @@ class DebugDiagnosticsTests(unittest.TestCase):
         for expected in ("Engine: XDC1", "Rolls: 2", "Graph points: 350",
                          "Engine time: 42.7 ms", "XDC1 subprocess: 31.4 ms",
                          "Clock: Rate aligned",
-                         "Top skillsets: stream, release"):
+                         "Top skillsets: stream, release", "Engine heads: 78",
+                         "Merged heads: 2"):
             with self.subTest(expected=expected):
                 self.assertIn(expected, text)
 
