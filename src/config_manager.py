@@ -5,6 +5,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import i18n
+import etterna_paths
 
 
 DEFAULT_CONFIG = {
@@ -433,7 +434,7 @@ def validate_etterna_root(
             language,
         )
 
-    if not (path / "Save").is_dir():
+    if not etterna_paths.directory(path, "Save").is_dir():
         return False, i18n.t(
             "save_missing",
             language,

@@ -51,4 +51,4 @@ if errorlevel 1 (
 )
 echo.
 echo Build complete: dist\%APP_BINARY_NAME%.exe
-pause
+if not defined CI pause

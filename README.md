@@ -14,17 +14,47 @@ Ethan is the renamed DanielEtterna app, a real-time difficulty calculator for 4K
 
 
 
-## Linux build BROKEN DO NOT USE
+## Linux native build (2.0-dev)
 
-Use `build_linux.sh` to create a Linux binary:
+Install the build dependencies (Ubuntu/Debian example):
 
 ```bash
-./build_linux.sh
+sudo apt install python3 python3-venv python3-tk g++
+bash build_linux.sh
+./dist/Ethan-linux
 ```
 
-This script installs dependencies using python venv and outputs `dist/Ethan-linux`. If `src/msd` is missing, set `MSD_BIN_PATH` at runtime to a Linux-compatible `msd` executable.
+The build uses a virtual environment, compiles native XDC1 and packages all
+three Lua bridges and Dan artwork. No Wine or old MSD binary is required.
+The GitHub Actions package workflow builds Linux x86_64 on Ubuntu 22.04 and
+Windows x64 and runs a source and standalone GUI smoke test on Linux under
+Xvfb. Download the workflow artifacts (not a stable release) for testing.
+Compatibility with older glibc versions, ARM and individual Wayland
+compositors is not guaranteed.
 
-On Linux/macOS, it will use Wine if only `src/msd.exe` is available.
+Select the Etterna installation in General and install bridges in Bridges.
+Portable installs use the normal Save, Themes and Songs directories. For
+split Linux installations, specify physical paths before launching Ethan:
+
+```bash
+export ETHAN_ETTERNA_SAVE_DIR="$HOME/.etterna/Save"
+export ETHAN_ETTERNA_THEMES_DIR="/path/to/writable/Themes"
+export ETHAN_ETTERNA_SONGS_DIR="/path/to/Songs"
+./dist/Ethan-linux
+```
+
+Only set overrides that match your actual Etterna installation.
+ETHAN_ETTERNA_ADDITIONAL_SONGS_DIR optionally maps the virtual AdditionalSongs
+directory. Real absolute chart paths are also accepted. These overrides are
+process environment settings, not saved GUI fields; the selected root still
+must exist. Do not run the app as root to modify read-only themes.
+
+Linux uses installed desktop fonts and native Tk scaling, compensated for the
+pixel-based overlay geometry. Local shortcuts work; global shortcuts and
+always-on-top behavior across Wayland compositors are not guaranteed. Debug
+mode writes debug.log and prints to the terminal used to launch Ethan; it
+does not allocate a new terminal window yet. Real Etterna gameplay still
+needs verification on Linux.
 
 ## Name and settings compatibility
 

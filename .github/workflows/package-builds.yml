@@ -1,0 +1,51 @@
+name: Ethan packaged builds (2.0-dev)
+
+on:
+  push:
+    branches: [2.0-dev]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux build and X11 test dependencies
+        run: sudo apt-get update && sudo apt-get install -y g++ python3-tk xvfb xauth fonts-dejavu-core
+      - name: Build native executable
+        run: bash build_linux.sh
+      - name: Run source regression suite
+        run: .venv-linux-build/bin/python -m unittest discover -s tests -v
+      - name: Smoke test source GUI
+        run: xvfb-run -a .venv-linux-build/bin/python src/daniel_etterna.py --smoke-test
+      - name: Smoke test standalone package outside repository
+        run: |
+          tmp="$(mktemp -d)"
+          cp dist/Ethan-linux "$tmp/"
+          cd "$tmp"
+          timeout 90s xvfb-run -a ./Ethan-linux --smoke-test
+      - name: Archive executable with permission bits
+        run: tar -czf Ethan-linux-x86_64.tar.gz -C dist Ethan-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ethan-linux-x86_64
+          path: Ethan-linux-x86_64.tar.gz
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build Windows executable
+        shell: cmd
+        run: call build_windows.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ethan-windows-x86_64
+          path: dist/Ethan.exe

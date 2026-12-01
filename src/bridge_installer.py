@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 import tempfile
 
+import etterna_paths
+
 SCREENS = {
     "ScreenSelectMusic decorations": ("daniel_bridge.lua", "daniel_menu_bridge.lua"),
     "ScreenGameplay overlay": ("daniel_gameplay_bridge.lua",),
@@ -32,15 +34,17 @@ def _ini(path):
 
 def themes(root):
     root = Path(root)
-    if not (root / "Save").is_dir() or not (root / "Themes").is_dir():
-        raise ValueError("Select an Etterna folder containing Save and Themes.")
-    return sorted(p.name for p in (root / "Themes").iterdir()
+    save_dir = etterna_paths.directory(root, "Save")
+    themes_dir = etterna_paths.directory(root, "Themes")
+    if not save_dir.is_dir() or not themes_dir.is_dir():
+        raise ValueError("Etterna Save or Themes folder not found.")
+    return sorted(p.name for p in themes_dir.iterdir()
                   if p.is_dir() and not p.name.startswith("_"))
 
 
 def preferred_theme(root, names):
     try:
-        name = _ini(Path(root) / "Save" / "Preferences.ini").get(
+        name = _ini(etterna_paths.directory(root, "Save") / "Preferences.ini").get(
             "Options", "Theme", fallback="")
         for candidate in names:
             if candidate.casefold() == name.casefold():
@@ -116,7 +120,7 @@ def _same_actor(installed, bundled):
 
 def change_details(changes, root, theme):
     """Describe each planned change, without modifying or guessing its version."""
-    base = Path(root).resolve() / "Themes" / theme
+    base = etterna_paths.directory(root, "Themes").resolve() / theme
     actors = {actor for group in SCREENS.values() for actor in group}
     details = []
     for path in changes:
@@ -134,7 +138,7 @@ def plan(root, name, source=None):
     """Return changed files only; never write during validation."""
     if name not in themes(root):
         raise ValueError("Select a valid theme.")
-    directory = Path(root).resolve() / "Themes"
+    directory = etterna_paths.directory(root, "Themes").resolve()
     theme = directory / name
     if theme.resolve().parent != directory.resolve():
         raise ValueError("Linked theme folders are not supported.")
@@ -153,7 +157,7 @@ def plan(root, name, source=None):
             parent_text = inherited.read_bytes().decode("utf-8-sig")
             if any(actor in parent_text for actor in actors):
                 raise ValueError("Fallback already loads Ethan actors; select its theme instead.")
-            parent_path = "/" + inherited.relative_to(Path(root).resolve()).as_posix()
+            parent_path = "/Themes/" + inherited.relative_to(directory).as_posix()
             if any(c in parent_path for c in ('"', "\\", "\n", "\r")):
                 raise ValueError("Unsupported fallback path")
             target = theme / "BGAnimations" / screen / "default.lua"

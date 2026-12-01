@@ -30,6 +30,13 @@ import debug_console
 import bridge_installer
 import update_checker
 import update_dialog
+import etterna_paths
+import platform_ui
+
+_SMOKE_TEST = "--smoke-test" in sys.argv
+if _SMOKE_TEST:
+    import gui_smoke
+    _smoke_fixture = gui_smoke.prepare()
 
 from graph_fast import FastGraph
 
@@ -140,7 +147,9 @@ PREFIX_FILL = "#FFFFFF"
 DOT_RED = "#FF3B3B"
 DOT_GREEN = "#00E676"
 
-FONT_SCALE = float(os.environ.get("DANIEL_FONT_SCALE", "1.0" if os.name == "nt" else "0.67"))
+FONT_SCALE = platform_ui.scale_override(1.0)
+FONT_FAMILY = "Segoe UI"
+FONT_SEMIBOLD = "Segoe UI Semibold"
 
 
 def _font_size(size):
@@ -296,21 +305,10 @@ def _set_etterna_root(path_value):
         root_path = Path(raw).expanduser()
 
         ETTERNA_ROOT = root_path
-        BRIDGE_FILE = (
-            root_path
-            / "Save"
-            / "DanielBridge.txt"
-        )
-        GAMEPLAY_FILE = (
-            root_path
-            / "Save"
-            / "DanielGameplay.txt"
-        )
-        MENU_FILE = (
-            root_path
-            / "Save"
-            / "DanielMenu.txt"
-        )
+        save_dir = etterna_paths.directory(root_path, "Save")
+        BRIDGE_FILE = save_dir / "DanielBridge.txt"
+        GAMEPLAY_FILE = save_dir / "DanielGameplay.txt"
+        MENU_FILE = save_dir / "DanielMenu.txt"
 
         valid, _ = (
             config_manager
@@ -394,7 +392,15 @@ if os.name == "nt" and hasattr(ctypes, "windll"):
         pass
 
 root = tk.Tk()
-root.tk.call("tk", "scaling", 1.0)
+if os.name == "nt":
+    root.tk.call("tk", "scaling", 1.0)
+else:
+    FONT_FAMILY, FONT_SCALE = platform_ui.linux_font_settings(root)
+    FONT_SEMIBOLD = FONT_FAMILY
+    FONT_PREFIX = (FONT_FAMILY, _font_size(30), "bold")
+    FONT_DAN = (FONT_FAMILY, _font_size(45), "bold")
+    FONT_MSD_SKILL = (FONT_FAMILY, _font_size(29), "bold")
+    FONT_CONNECTION = (FONT_FAMILY, _font_size(18), "bold")
 root.title("Ethan")
 _initial_width, _initial_height = _saved_mode_size(current_mode)
 _saved_geometry = APP_CONFIG.get("main_window_geometry", "")
@@ -410,10 +416,15 @@ root.resizable(True, True)
 root.minsize(*_scaled_mode_size(current_mode, 0.50))
 
 root.configure(bg=BG_COLOR)
-root.attributes("-topmost", True)
+try:
+    root.attributes("-topmost", True)
+except tk.TclError:
+    always_on_top = False
 
 
 def _set_dark_title_bar(window):
+    if os.name != "nt":
+        return
     try:
         hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
         value = ctypes.c_int(1)
@@ -1530,10 +1541,10 @@ def toggle_always_on_top(event=None):
         not always_on_top
     )
 
-    root.attributes(
-        "-topmost",
-        always_on_top
-    )
+    try:
+        root.attributes("-topmost", always_on_top)
+    except tk.TclError:
+        always_on_top = False
 
     print(
         "[Window] Always on top:",
@@ -2110,27 +2121,29 @@ def open_settings(event=None):
     # comparten cambien de tamaño al redimensionar la ventana.
     title_font = tkfont.Font(
         root=win,
-        family="Segoe UI Semibold",
+        family=FONT_SEMIBOLD,
+        weight="normal" if os.name == "nt" else "bold",
         size=_font_size(20),
     )
     normal_font = tkfont.Font(
         root=win,
-        family="Segoe UI",
+        family=FONT_FAMILY,
         size=_font_size(12),
     )
     small_font = tkfont.Font(
         root=win,
-        family="Segoe UI",
+        family=FONT_FAMILY,
         size=_font_size(10),
     )
     tiny_font = tkfont.Font(
         root=win,
-        family="Segoe UI",
+        family=FONT_FAMILY,
         size=_font_size(8),
     )
     tab_button_font = tkfont.Font(
         root=win,
-        family="Segoe UI Semibold",
+        family=FONT_SEMIBOLD,
+        weight="normal" if os.name == "nt" else "bold",
         size=_font_size(12),
     )
 
@@ -2701,7 +2714,7 @@ def open_settings(event=None):
 
     path_hint = tk.Label(
         general_content,
-        text=tr("path_hint"),
+        text=tr("path_hint" if os.name == "nt" else "path_hint_linux"),
         bg=BG_COLOR,
         fg=muted,
         font=small_font,
@@ -2854,7 +2867,7 @@ def open_settings(event=None):
 
     global_hotkeys_hint = tk.Label(
         general_content,
-        text=tr("global_hotkeys_hint"),
+        text=tr("global_hotkeys_hint" if os.name == "nt" else "global_hotkeys_linux"),
         bg=BG_COLOR,
         fg=muted,
         font=small_font,
@@ -3102,7 +3115,7 @@ def open_settings(event=None):
     debug_check.grid(row=16, column=0, columnspan=3, sticky="ew",
                      padx=10, pady=(6, 0))
     debug_hint = tk.Label(
-        general_content, text=tr("debug_mode_hint"), bg=BG_COLOR,
+        general_content, text=tr("debug_mode_hint" if os.name == "nt" else "debug_mode_hint_linux"), bg=BG_COLOR,
         fg=muted, font=small_font, anchor="w", justify="left", wraplength=510,
     )
     debug_hint.grid(row=17, column=0, columnspan=3, sticky="ew",
@@ -4384,72 +4397,11 @@ def normalize_difficulty(value):
 
 
 def resolve_song_directory(song_dir):
+    return etterna_paths.resolve(ETTERNA_ROOT, song_dir)
 
-    if (
-        not song_dir
-        or ETTERNA_ROOT is None
-    ):
-        return None
 
-    parts = [
-        part
-        for part in song_dir
-        .replace("\\", "/")
-        .split("/")
-        if part
-    ]
-
-    path = ETTERNA_ROOT
-
-    for part in parts:
-        path = path / part
-
-    return path
-    
 def resolve_step_file(step_file):
-
-    if not step_file:
-        return None
-
-    raw = (
-        step_file
-        .strip()
-        .replace("\\", "/")
-    )
-
-    # Primero probamos exactamente
-    # lo que nos dio Etterna.
-    direct = Path(raw)
-
-    if (
-        direct.is_absolute()
-        and direct.exists()
-    ):
-        return direct
-
-    if ETTERNA_ROOT is None:
-        return None
-
-    # Puede venir como:
-    #
-    # Songs/Pack/Cancion/chart.osu
-    #
-    # o:
-    #
-    # /Songs/Pack/Cancion/chart.sm
-
-    parts = [
-        part
-        for part in raw.split("/")
-        if part
-    ]
-
-    candidate = ETTERNA_ROOT
-
-    for part in parts:
-        candidate = candidate / part
-
-    return candidate
+    return etterna_paths.resolve(ETTERNA_ROOT, step_file)
 
 
 def find_sm_file(song_directory):
@@ -5753,6 +5705,14 @@ def _ws_loop():
 
 def _message_timeout_watcher():
     return
+
+
+if _SMOKE_TEST:
+    try:
+        gui_smoke.run(globals())
+    finally:
+        _smoke_fixture.cleanup()
+    sys.exit(0)
 
 
 threading.Thread(

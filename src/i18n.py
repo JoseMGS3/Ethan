@@ -8,6 +8,9 @@ DEFAULT_LANGUAGE = "en"
 
 STRINGS = {
     "en": {
+        "path_hint_linux": "Select the Etterna root. Separate Save, Themes and Songs paths can be set via environment variables (see README).",
+        "global_hotkeys_linux": "Global shortcuts are not supported on Linux yet. Local shortcuts still work while Ethan has focus.",
+        "debug_mode_hint_linux": "Write debug.log and show diagnostics in the launching terminal. Changes apply on Save.",
         "bridges_tab": "Bridges",
         "bridges_hint": "Select a theme from the Etterna path in General. Close Etterna before installing. Changes are applied immediately; Save stores your settings.",
         "bridges_needed": "{count} file(s) need installation or repair:",
@@ -99,6 +102,9 @@ STRINGS = {
         "duplicate_keybind": "Two actions cannot use the same keybind: {a} and {b}.",
     },
     "es": {
+        "path_hint_linux": "Selecciona la raíz de Etterna. Puedes configurar rutas separadas de Save, Themes y Songs mediante variables de entorno (ver README).",
+        "global_hotkeys_linux": "Los atajos globales aún no están disponibles en Linux. Los atajos locales funcionan con Ethan enfocado.",
+        "debug_mode_hint_linux": "Escribe debug.log y muestra diagnósticos en la terminal de inicio. Se aplica al guardar.",
         "bridges_tab": "Bridges",
         "bridges_hint": "Selecciona un tema de la ruta de Etterna en General. Cierra Etterna antes de instalar. La instalación es inmediata; Guardar conserva las opciones.",
         "bridges_needed": "{count} archivo(s) necesitan instalación o reparación:",

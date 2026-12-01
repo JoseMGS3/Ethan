@@ -1,65 +1,44 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT_DIR"
 
-if [[ "$(uname -s)" != "Linux" ]]; then
-  echo "This script is for Linux only."
+if [[ "$(uname -s)" != Linux ]]; then
+  echo "This script requires Linux." >&2
   exit 1
 fi
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "python3 is required"
+for cmd in python3 "${CXX:-g++}"; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "Missing $cmd. Install python3, python3-venv, python3-tk and g++." >&2
+    exit 1
+  fi
+done
+python3 -c 'import tkinter' || {
+  echo "Install the Tk package for your Python interpreter (e.g. python3-tk)." >&2
   exit 1
-fi
+}
 
 VENV_DIR=".venv-linux-build"
-PYTHON_BIN="$VENV_DIR/bin/python"
-PYINSTALLER_BIN="$VENV_DIR/bin/pyinstaller"
-
-if [[ ! -x "$PYTHON_BIN" ]]; then
-  rm -rf "$VENV_DIR"
+if [[ ! -x "$VENV_DIR/bin/python" ]]; then
   python3 -m venv "$VENV_DIR"
 fi
+PYTHON="$VENV_DIR/bin/python"
 
-if [[ ! -x "$PYTHON_BIN" ]]; then
-  echo "Failed to create virtualenv python at $PYTHON_BIN"
-  echo "Install the venv package for your distro (example: sudo apt install python3-venv) and rerun."
-  exit 1
-fi
+"$PYTHON" -m pip install -r requirements.txt
+echo "Compiling native XDC1..."
+"${CXX:-g++}" -O2 -std=c++17 -Wall -Wextra xdc1/xdc1.cpp -o src/xdc1
 
-"$PYTHON_BIN" -m ensurepip --upgrade >/dev/null 2>&1 || true
-"$PYTHON_BIN" -m pip install --upgrade pip
-"$PYTHON_BIN" -m pip install pyinstaller numpy pillow websocket-client
+echo "Preparing Dan artwork..."
+"$PYTHON" scripts/prepare_reform_png.py
 
-ADD_DATA_ARGS=()
-
-if [[ -f src/icon.png ]]; then
-  ADD_DATA_ARGS+=(--add-data "src/icon.png:.")
-fi
-if [[ -f src/icon.ico ]]; then
-  ADD_DATA_ARGS+=(--add-data "src/icon.ico:.")
-fi
-if [[ -f src/msd ]]; then
-  chmod +x src/msd
-  ADD_DATA_ARGS+=(--add-data "src/msd:.")
-else
-  echo "Warning: src/msd not found. Build will succeed, but MSD will require MSD_BIN_PATH at runtime."
-fi
-if [[ -f src/msd.exe ]]; then
-  ADD_DATA_ARGS+=(--add-data "src/msd.exe:.")
-fi
-
-"$PYINSTALLER_BIN" \
-  --noconfirm \
-  --clean \
-  --onefile \
-  --name Ethan-linux \
-  --collect-all numpy \
-  --collect-all PIL \
-  --hidden-import websocket \
-  "${ADD_DATA_ARGS[@]}" \
-  src/daniel.py
+echo "Packaging Ethan for Linux..."
+"$PYTHON" -m PyInstaller --clean --noconfirm --onefile --name Ethan-linux \
+  --add-data "src/icon.ico:." \
+  --add-data "bridges:bridges" \
+  --add-binary "src/xdc1:." \
+  --add-data "src/nomenclatures/images:nomenclatures/images" \
+  src/daniel_etterna.py
 
 echo "Build complete: dist/Ethan-linux"
