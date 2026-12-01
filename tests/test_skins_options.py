@@ -51,7 +51,8 @@ class SkinsOptionsTests(unittest.TestCase):
     def test_images_render_and_fall_back_without_changing_dp(self):
         source = self.source()
         self.assertIn('APP_CONFIG.get("show_dan_images", False)', source)
-        self.assertIn("nomenclature_manager.image_asset_path(dan_numeric)", source)
+        self.assertIn('dan_numeric, APP_CONFIG.get("nomenclature", "Default"), dan_label,', source)
+        self.assertIn("nomenclature_manager.image_asset_path(numeric, key, label)", source)
         self.assertIn("dan_image_renderer.load_dan_image(", source)
         self.assertIn("canvas.create_image(", source)
         self.assertIn("if dan_photo is not None:", source)

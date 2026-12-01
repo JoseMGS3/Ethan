@@ -1108,7 +1108,9 @@ def update_dan_text(dan_label, dan_numeric):
         and not dan_label.startswith(("<", ">"))
         and not is_vibro
     ):
-        artwork = nomenclature_manager.image_asset_path(dan_numeric)
+        artwork = nomenclature_manager.image_asset_path(
+            dan_numeric, APP_CONFIG.get("nomenclature", "Default"), dan_label,
+        )
         if artwork is not None:
             dan_photo = dan_image_renderer.load_dan_image(
                 artwork,
@@ -2242,11 +2244,6 @@ def open_settings(event=None):
     def _refresh_nomenclature_cards():
         chosen = nomenclature_var.get()
         show_images = show_dan_images_var.get()
-        image = None
-        if show_images:
-            image = dan_image_renderer.load_dan_image(
-                nomenclature_manager.image_asset_path(sample_dp), 42, master=win,
-            )
         for key, (card, radio, preview) in card_widgets.items():
             active = key == chosen
             bg = "#252B38" if active else "#191919"
@@ -2259,6 +2256,12 @@ def open_settings(event=None):
                 fg="#FFFFFF" if active else "#DDDDDD",
             )
             label, numeric = preview_labels[key]
+            image = None
+            if show_images:
+                image = dan_image_renderer.load_dan_image(
+                    nomenclature_manager.image_asset_path(numeric, key, label),
+                    42, master=win,
+                )
             preview_text = f"{label} ({numeric})" if image is None else f"({numeric})"
             if show_images and image is None:
                 preview_text += tr("images_missing_preview")

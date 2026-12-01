@@ -287,11 +287,30 @@ class NomenclatureTests(unittest.TestCase):
                     self.assertEqual(reloaded["nomenclature"], selected)
                     self.assertIs(reloaded["show_dan_images"], show)
 
-    def test_images_use_same_dp_for_every_nomenclature(self):
-        for selected in ("Default", "MMA", "--/++"):
+    def test_images_follow_selected_nomenclature_without_changing_dp(self):
+        for selected, expected in (
+            ("Default", "delta.webp"),
+            ("MMA", "epsilon-low.webp"),
+            ("--/++", "delta.webp"),
+        ):
             label, dp = names.apply_nomenclature("Mid-Delta", 14.5, selected)
             self.assertEqual(dp, 14.5)
-            self.assertEqual(names.image_asset_filename(dp), "delta.webp")
+            self.assertEqual(names.image_asset_filename(dp, selected, label), expected)
+        self.assertEqual(names.image_asset_filename(14.25, "Default", "Low-Delta"),
+                         "delta-low.webp")
+        self.assertEqual(names.image_asset_filename(14.25, "--/++", "Delta-"),
+                         "delta-mid-low.webp")
+        self.assertEqual(names.image_asset_filename(15.0, "Default", "High-Delta"),
+                         "delta-high.webp")
+        # Custom profiles use their own rank offset and tier classification.
+        names.ensure_builtin_files()
+        custom = self.folder / "nomenclatures" / "Custom.json"
+        template = self.folder / "nomenclatures" / "MMA.json"
+        custom.write_text(template.read_text(encoding="utf-8").replace(
+            '"numeric_offset": 0', '"numeric_offset": 1'), encoding="utf-8")
+        label, dp = names.apply_nomenclature("Mid-Delta", 14.5, "Custom")
+        self.assertEqual(dp, 14.5)
+        self.assertEqual(names.image_asset_filename(dp, "Custom", label), "zeta-low.webp")
         self.assertIs(config_manager._merge_defaults({})["show_dan_images"], False)
         self.assertIs(config_manager._merge_defaults({"show_dan_images": "yes"})["show_dan_images"], False)
 

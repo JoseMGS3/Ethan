@@ -173,23 +173,61 @@ def image_asset_status():
     return found, total
 
 
-def image_asset_filename(dp):
-    """Five subdivisions per integer Dan; never modifies the original DP."""
+def _profile_rank(dp, profile):
+    """Return the rank and tier index used by a non-legacy profile."""
+    value = round(float(dp) + float(profile["numeric_offset"]), 2)
+    integer_based = profile["label_mode"] in ("suffix", "interval")
+    level = math.floor(value if integer_based else value + 0.5)
+    if str(level) not in profile["dans"]:
+        return None
+    count = len(profile["tiers"])
+    position = value - (level if integer_based else level - 0.5)
+    index = min(count - 1, max(0, math.floor(position * count + 1e-9)))
+    return level, index
+
+
+def image_asset_filename(dp, nomenclature=None, label=None):
+    """Resolve artwork for the selected label without changing numeric DP.
+
+    Calls without a nomenclature retain the original five-bucket lookup.
+    """
     if isinstance(dp, bool) or not isinstance(dp, (int, float)) or not math.isfinite(dp):
         return None
     value = round(float(dp), 2)
     level = math.floor(value)
+    bucket = max(0, min(4, math.floor((value - level) * 5 + 1e-9)))
+    if nomenclature is not None:
+        profile = load_profile(nomenclature)
+        rank = None if profile["label_mode"] == "legacy" else _profile_rank(dp, profile)
+        if rank is not None:
+            level, index = rank
+            bucket = round(index * 4 / (len(profile["tiers"]) - 1))
+        else:
+            # Default uses three tiers. Honor the actual displayed label,
+            # including when rounding DP crosses an integer boundary.
+            match = re.fullmatch(r"(Low|Mid|High)-(.+)", label or "")
+            if match:
+                tier, rank_name = match.groups()
+                ordinal = re.fullmatch(r"(\d+)(?:st|nd|rd|th)", rank_name)
+                if ordinal:
+                    level = int(ordinal.group(1))
+                else:
+                    level = next((i for i, code in _IMAGE_CODES.items()
+                                  if code == rank_name.lower()), level)
+                bucket = {"Low": 0, "Mid": 2, "High": 4}[tier]
+            else:
+                fraction = value - level
+                bucket = 0 if fraction < 1 / 3 else (2 if fraction < 2 / 3 else 4)
     code = _IMAGE_CODES.get(level)
     if code is None:
         return None
-    bucket = max(0, min(4, math.floor((value - level) * 5 + 1e-9)))
     ext = "svg" if level <= 10 else "webp"
     return f"{code}{_IMAGE_TIERS[bucket]}.{ext}"
 
 
-def image_asset_path(dp):
+def image_asset_path(dp, nomenclature=None, label=None):
     """Prefer local user images; fall back to source/bundled assets."""
-    name = image_asset_filename(dp)
+    name = image_asset_filename(dp, nomenclature, label)
     if name is None:
         return None
     for folder in image_asset_directories():
@@ -341,25 +379,13 @@ def apply_nomenclature(default_label, default_numeric, name=DEFAULT_NAME):
     # Offset applies to label classification ONLY, never the displayed
     # numeric rating. This preserves the original estimator's reading.
     display_numeric = default_numeric
-    label_numeric = round(float(default_numeric) + float(profile["numeric_offset"]), 2)
-    mode = profile["label_mode"]
-    # Custom "interval" and "suffix" (--/++) profiles divide each
-    # unshifted integer Dan into five buckets: .00–.19 low, .20–.39
-    # mid/low, .40–.59 mid, .60–.79 mid/high, .80–.99 high.
-    integer_based = mode in ("suffix", "interval")
-    base = (
-        math.floor(label_numeric)
-        if integer_based
-        else math.floor(label_numeric + 0.5)
-    )
-    name_at_base = profile["dans"].get(str(base))
-    if name_at_base is None:
+    rank = _profile_rank(default_numeric, profile)
+    if rank is None:
         return default_label, default_numeric
-
+    base, index = rank
+    name_at_base = profile["dans"][str(base)]
     tiers = profile["tiers"]
-    position = label_numeric - (base if integer_based else base - 0.5)
-    index = min(len(tiers) - 1, max(0, math.floor(position * len(tiers) + 1e-9)))
-    if mode == "suffix":
+    if profile["label_mode"] == "suffix":
         return f"{name_at_base}{tiers[index]}", display_numeric
     return f"{name_at_base} {tiers[index]}", display_numeric
 
