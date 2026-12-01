@@ -269,7 +269,7 @@ class NormalizedChartTests(unittest.TestCase):
             (2, 2800, -1),
         ])
 
-    def test_explicit_warp_fixture_is_detected_and_rejected_until_w2(self):
+    def test_explicit_warp_fixture_matches_compressed_reference(self):
         data = loader.load_chart_file(
             ROOT / "tests" / "fixtures" / "warp_explicit.ssc"
         )
@@ -277,8 +277,12 @@ class NormalizedChartTests(unittest.TestCase):
         self.assertEqual(chart["warps"], [(4.0, 4.0)])
         with self.assertRaisesRegex(NotImplementedError, "WARPS"):
             loader.convert_stepmania_chart(data, chart)
-        with self.assertRaisesRegex(NotImplementedError, "WARPS"):
-            loader.normalize_chart_notes(data, chart)
+        reference = loader.load_chart_file(
+            ROOT / "tests" / "fixtures" / "warp_reference.sm"
+        )
+        expected = loader.normalize_chart_notes(reference, reference["charts"][0])
+        self.assertEqual(loader.normalize_chart_notes(data, chart), expected)
+        self.assertEqual(len(expected), 8)
 
     def test_sm_warps_are_rejected_without_approximation(self):
         data = self.sm("1000\n0000\n0000\n0000",
@@ -289,15 +293,87 @@ class NormalizedChartTests(unittest.TestCase):
     def test_ssc_warps_use_chart_override(self):
         data = self.write(
             "warps.ssc",
-            "#BPMS:0=120;\n#WARPS:1=2;\n#NOTEDATA:;\n"
+            "#VERSION:0.83;\n#BPMS:0=120;\n#WARPS:1=2;\n#NOTEDATA:;\n"
             "#STEPSTYPE:dance-single;\n#DIFFICULTY:Hard;\n"
-            "#METER:10;\n#WARPS:;\n"
-            "#NOTES:\n1000\n0000\n0000\n0000;\n",
+            "#METER:10;\n#BPMS:0=120;\n#WARPS:;\n"
+            "#NOTES:\n1000\n0100\n0010\n0001;\n",
         )
         self.assertEqual(
             loader.normalize_chart_notes(data, data["charts"][0]),
-            [(0, 0, -1)],
+            [(0, 0, -1), (1, 500, -1), (2, 1000, -1), (3, 1500, -1)],
         )
+
+    def test_warp_clock_stops_delays_and_bpm_inside_warp(self):
+        from stepmania_timing import SSCWarpTiming
+        clock = SSCWarpTiming(bpms=[(0, 120), (6, 240)],
+                              stops=[(5, .25)], delays=[(6, .5)],
+                              warps=[(4, 4)], offset=.1)
+        for beat, seconds, judgable in [
+            (3, 1.4, True), (4, 1.9, False), (5, 1.9, True),
+            (6, 2.65, True), (7, 2.65, False), (8, 2.65, True),
+            (9, 2.9, True),
+        ]:
+            with self.subTest(beat=beat):
+                self.assertAlmostEqual(clock.seconds(beat), seconds)
+                self.assertEqual(clock.is_judgable(beat), judgable)
+
+    def test_nested_warps_match_native_separate_time_and_judgment(self):
+        from stepmania_timing import SSCWarpTiming
+        clock = SSCWarpTiming(bpms=[(0, 120)], stops=[], delays=[],
+                              warps=[(4, 8), (6, 2)], offset=0)
+        self.assertFalse(clock.is_judgable(4))
+        self.assertFalse(clock.is_judgable(7))
+        self.assertTrue(clock.is_judgable(8))
+        self.assertEqual(clock.seconds(8), 2)
+        self.assertEqual(clock.seconds(12), 2)
+        self.assertEqual(clock.seconds(13), 2.5)
+
+    def test_adjacent_warps_fractional_rows_and_old_ssc(self):
+        from stepmania_timing import SSCWarpTiming
+        clock = SSCWarpTiming(bpms=[(0, 120)], stops=[], delays=[],
+                              warps=[(1.333333, 1.0), (2.333333, .5)], offset=0)
+        self.assertFalse(clock.is_judgable(4 / 3))
+        self.assertFalse(clock.is_judgable(7 / 3))
+        self.assertTrue(clock.is_judgable(17 / 6))
+        self.assertAlmostEqual(clock.seconds(17 / 6), 2 / 3)
+        old = SSCWarpTiming(bpms=[(0, 120)], stops=[], delays=[],
+                            warps=[(4, 8)], offset=0, version=.6)
+        self.assertFalse(old.is_judgable(7))
+        self.assertTrue(old.is_judgable(8))
+        self.assertEqual(old.seconds(9), 2.5)
+
+    def test_ssc_local_warp_uses_whole_local_timing(self):
+        data = self.write("split_warp.ssc",
+            "#VERSION:0.83;\n#BPMS:0=120;\n#STOPS:3=1;\n"
+            "#WARPS:0=2;\n#NOTEDATA:;\n#STEPSTYPE:dance-single;\n"
+            "#DIFFICULTY:Hard;\n#METER:10;\n#BPMS:0=240;\n#WARPS:1=1;\n"
+            "#NOTES:\n1000\n0100\n0010\n0001;\n")
+        self.assertEqual(loader.normalize_chart_notes(data, data["charts"][0]),
+                         [(0, 0, -1), (2, 250, -1), (3, 500, -1)])
+
+    def test_ssc_empty_local_timing_inherits_global_warp(self):
+        data = self.write("empty_local.ssc",
+            "#VERSION:0.83;\n#BPMS:0=120;\n#WARPS:1=2;\n"
+            "#NOTEDATA:;\n#STEPSTYPE:dance-single;\n#DIFFICULTY:Hard;\n"
+            "#METER:10;\n#WARPS:;\n#NOTES:\n1000\n0100\n0010\n0001;\n")
+        self.assertEqual(loader.normalize_chart_notes(data, data["charts"][0]),
+                         [(0, 0, -1), (3, 500, -1)])
+
+    def test_warp_clock_rejects_nonfinite_or_negative_timing(self):
+        from stepmania_timing import SSCWarpTiming
+        for warps in ([(4, float("nan"))], [(4, -2)], [(-1, 2)]):
+            with self.subTest(warps=warps), self.assertRaises(ValueError):
+                SSCWarpTiming(bpms=[(0, 120)], stops=[], delays=[],
+                              warps=warps, offset=0)
+
+    def test_warp_filters_fake_rows_and_hold_heads(self):
+        data = self.write("warp_holds.ssc",
+            "#VERSION:0.83;\n#BPMS:0=120;\n#WARPS:2=4;\n#FAKES:7=1;\n"
+            "#NOTEDATA:;\n#STEPSTYPE:dance-single;\n#DIFFICULTY:Hard;\n"
+            "#METER:10;\n#NOTES:\n2000\n0100\n0020\n0000,\n"
+            "0000\n0000\n3030\n0100;\n")
+        self.assertEqual(loader.normalize_chart_notes(data, data["charts"][0]),
+                         [(0, 0, 1000), (1, 500, -1)])
 
     def test_sm_ignores_orphan_tail_without_losing_valid_notes_or_lns(self):
         import warnings

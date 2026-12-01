@@ -401,6 +401,26 @@ class EtternaPipelineTests(unittest.TestCase):
         self.assertTrue((actual["times"] == baseline["times"]).all())
         self.assertTrue((actual["strain"] == baseline["strain"]).all())
 
+    def test_native_explicit_warp_matches_compressed_sm_at_rates(self):
+        reference = chart_loader.load_chart_file(
+            ROOT / "tests" / "fixtures" / "warp_reference.sm")
+        warped = chart_loader.load_chart_file(
+            ROOT / "tests" / "fixtures" / "warp_explicit.ssc")
+        for rate in (1.0, 1.25, .8):
+            for ln in (True, False):
+                with self.subTest(rate=rate, ln=ln):
+                    a = pipeline.analyze_etterna_chart(
+                        reference, reference["charts"][0], rate=rate,
+                        include_long_notes=ln)
+                    b = pipeline.analyze_etterna_chart(
+                        warped, warped["charts"][0], rate=rate,
+                        include_long_notes=ln)
+                    self.assertEqual(a["rating"], b["rating"])
+                    self.assertEqual(a["rating_rice"], b["rating_rice"])
+                    self.assertEqual(a["skillsets_raw"], b["skillsets_raw"])
+                    self.assertTrue((a["times"] == b["times"]).all())
+                    self.assertTrue((a["strain"] == b["strain"]).all())
+
     def test_empty_chart_is_rejected_before_native_analysis(self):
         with patch.object(pipeline.chart_loader, "normalize_chart_notes",
                           return_value=[]), patch.object(

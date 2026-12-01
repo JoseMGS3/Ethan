@@ -2,6 +2,7 @@ from pathlib import Path
 import re
 
 import osu_file_parser as osu_parser
+from stepmania_timing import SSCWarpTiming
 
 
 # ============================================================
@@ -657,6 +658,40 @@ def _chart_offset(
     )
 
 
+def _ssc_warp_timing(block, header):
+    """Select native SSC timing only for charts affected by explicit WARPS.
+
+    The old per-tag inheritance remains untouched for Legacy and for
+    unrelated charts. Etterna uses a whole chart-local TimingData object
+    when local segments exist, not per-tag inheritance.
+    """
+    if not (_read_tag(header, "WARPS") or _read_tag(block, "WARPS")):
+        return None
+    version = _parse_float(_read_tag(header, "VERSION"), 0.83)
+    segment_tags = ("BPMS", "STOPS", "DELAYS", "WARPS", "FAKES",
+                    "TIMESIGNATURES", "TICKCOUNTS", "COMBOS",
+                    "SPEEDS", "SCROLLS", "LABELS")
+    own = version >= 0.7 and any(_read_tag(block, tag) for tag in segment_tags)
+    source = block if own else header
+    result = {"version": version, "offset": (
+        _chart_offset(block, header) if own
+        else _parse_float(_read_tag(header, "OFFSET"))
+    )}
+    for tag in ("BPMS", "STOPS", "DELAYS", "WARPS", "FAKES"):
+        raw = _read_tag(source, tag) or ""
+        pairs = []
+        for item in re.sub(r"//[^\n]*", "", raw).split(","):
+            if not item.strip():
+                continue
+            try:
+                beat, value = item.split("=")
+                pairs.append((float(beat), float(value)))
+            except ValueError:
+                result["error"] = f"Malformed SSC {tag} segment: {item.strip()}"
+        result[tag.lower()] = sorted(pairs)
+    return result
+
+
 def _parse_ssc_chart(
     block,
     header,
@@ -772,6 +807,7 @@ def _parse_ssc_chart(
         "stops": stops,
         "delays": delays,
         "warps": warps,
+        "xdc1_warp_timing": _ssc_warp_timing(block, header),
     }
 
 
@@ -978,8 +1014,8 @@ def _stepmania_hold_events(note_data, *, orphan_tails=None):
 def _normalize_stepmania_chart(data, chart):
     """Normalize one selected SM/SSC chart with its effective timing.
 
-    WARPS remain explicitly unsupported. There is no approximation:
-    they can remove beats and change which notes actually play.
+    Explicit SSC warps use Etterna-style elapsed time and judgeable rows.
+    SM warp conversion is not implemented here yet.
     """
     if chart is None:
         raise ValueError("Select an individual StepMania chart first")
@@ -989,10 +1025,19 @@ def _normalize_stepmania_chart(data, chart):
         # SSC overrides global BPM, stop, delay, offset and warp data.
         timing = chart
 
-    if timing.get("warps"):
+    warp_clock = None
+    if data["format"] == "ssc":
+        warp_timing = chart.get("xdc1_warp_timing")
+        if warp_timing is None and timing.get("warps"):
+            warp_timing = {key: timing[key] for key in
+                           ("bpms", "stops", "delays", "warps", "offset")}
+        if warp_timing is not None:
+            if "error" in warp_timing:
+                raise ValueError(warp_timing["error"])
+            warp_clock = SSCWarpTiming(**warp_timing)
+    elif timing.get("warps"):
         raise NotImplementedError(
-            "Charts containing #WARPS are not yet supported; "
-            "normalization would produce incorrect note timing"
+            "SM charts containing #WARPS are not yet supported"
         )
 
     # Some simfiles contain isolated LN end symbols without their head.
@@ -1022,17 +1067,22 @@ def _normalize_stepmania_chart(data, chart):
         # original floating-point timing from convert_stepmania_chart().
         import math
 
-        milliseconds = 1000.0 * _beat_to_seconds(
-            beat=beat,
-            bpms=timing["bpms"],
-            stops=timing["stops"],
-            delays=timing["delays"],
-            offset=timing["offset"],
-        )
+        if warp_clock is not None:
+            milliseconds = 1000.0 * warp_clock.seconds(beat)
+        else:
+            milliseconds = 1000.0 * _beat_to_seconds(
+                beat=beat,
+                bpms=timing["bpms"],
+                stops=timing["stops"],
+                delays=timing["delays"],
+                offset=timing["offset"],
+            )
         return math.floor(milliseconds + 1e-7)
 
     notes = []
     for column, head_beat, tail_beat in events:
+        if warp_clock is not None and not warp_clock.is_judgable(head_beat):
+            continue
         head_ms = beat_ms(head_beat)
         tail_ms = beat_ms(tail_beat) if tail_beat >= 0 else -1
         if tail_beat >= 0 and tail_ms == -1:
