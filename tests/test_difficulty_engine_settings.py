@@ -28,8 +28,9 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
             "window_sizes": config_manager.DEFAULT_CONFIG["window_sizes"],
         })
         self.assertEqual(defaults["difficulty_engine"], "Legacy")
-        self.assertEqual(defaults["xdc1_column_layout"], "standard")
-        self.assertEqual(defaults["nomenclature"], "Images")
+        self.assertNotIn("xdc1_column_layout", defaults)
+        self.assertEqual(defaults["nomenclature"], "Default")
+        self.assertIs(defaults["show_dan_images"], True)
         self.assertEqual(defaults["config_version"], 9)
 
     def test_engine_setting_is_persistent_and_validated(self):
@@ -42,20 +43,11 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
                 merged = config_manager._merge_defaults({"difficulty_engine": invalid})
                 self.assertEqual(merged["difficulty_engine"], "Legacy")
 
-    def test_wasd_column_layout_is_validated_and_persistent(self):
-        for layout in ("standard", "wasd"):
-            with self.subTest(layout=layout):
-                saved = config_manager._merge_defaults({
-                    "difficulty_engine": "XDC1",
-                    "xdc1_column_layout": layout,
-                })
-                self.assertEqual(saved["xdc1_column_layout"], layout)
-        for invalid in (None, "", "WASD", "dfjk", 5, ["wasd"]):
-            with self.subTest(invalid=invalid):
-                loaded = config_manager._merge_defaults({
-                    "xdc1_column_layout": invalid,
-                })
-                self.assertEqual(loaded["xdc1_column_layout"], "standard")
+    def test_retired_wasd_preference_is_ignored(self):
+        for layout in ("standard", "wasd", None, "invalid"):
+            self.assertNotIn("xdc1_column_layout", config_manager._merge_defaults({
+                "difficulty_engine": "XDC1", "xdc1_column_layout": layout,
+            }))
 
     def test_settings_roundtrip_preserves_custom_preferences(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -64,14 +56,16 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
                 chosen = config_manager._merge_defaults({
                     "difficulty_engine": "XDC1",
                     "xdc1_column_layout": "wasd",
-                    "nomenclature": "Images",
+                    "nomenclature": "MMA",
+                    "show_dan_images": True,
                     "language": "es",
                 })
                 config_manager.save_config(chosen)
                 reloaded = config_manager.load_config()
                 self.assertEqual(reloaded["difficulty_engine"], "XDC1")
-                self.assertEqual(reloaded["xdc1_column_layout"], "wasd")
-                self.assertEqual(reloaded["nomenclature"], "Images")
+                self.assertNotIn("xdc1_column_layout", reloaded)
+                self.assertEqual(reloaded["nomenclature"], "MMA")
+                self.assertIs(reloaded["show_dan_images"], True)
                 self.assertEqual(reloaded["language"], "es")
 
     def test_accordion_after_keybinds_and_scrolling(self):
@@ -85,11 +79,9 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         self.assertIn("engine_header = tk.Button(", source)
         self.assertIn('for option_index, engine_key in enumerate(("Legacy", "XDC1")):', source)
         self.assertNotIn("engine_description = tk.Label(", source)
-        self.assertIn('xdc1_layout_var = tk.StringVar(', source)
-        self.assertIn('for option_index, layout_name in enumerate(("standard", "wasd")):', source)
-        self.assertIn('engine_var.trace_add("write", _update_layout_visibility)', source)
-        self.assertIn('"xdc1_column_layout": xdc1_layout_var.get()', source)
-        self.assertIn('column_layout_changed = (', source)
+        self.assertNotIn("xdc1_layout_var", source)
+        self.assertNotIn("xdc1_column_layout", source)
+        self.assertNotIn("wasd", source)
         self.assertIn('if calculation_changed:', source)
         self.assertIn("general_canvas = tk.Canvas(", source)
         self.assertIn("general_scrollbar = tk.Scrollbar(", source)
@@ -103,8 +95,8 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         source = self.source
         self.assertIn('APP_CONFIG.get("difficulty_engine", "Legacy")', source)
         self.assertIn('if difficulty_engine == "XDC1":', source)
-        self.assertIn('column_layout=xdc1_column_layout,', source)
-        self.assertIn('APP_CONFIG.get("xdc1_column_layout", "standard")', source)
+        self.assertNotIn('column_layout=xdc1_column_layout,', source)
+        self.assertNotIn('APP_CONFIG.get("xdc1_column_layout", "standard")', source)
         self.assertIn("etterna_xdc1_pipeline.analyze_etterna_chart(", source)
         self.assertIn("etterna_xdc1_pipeline.chart_position_ms(", source)
         self.assertIn("def _calculation_snapshot():", source)
@@ -163,13 +155,13 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         update_dan_text.assert_not_called()
 
     def test_both_languages_have_correct_engines(self):
+        self.assertEqual(i18n.t("difficulty_engine", "en"), "Engine")
+        self.assertEqual(i18n.t("difficulty_engine", "es"), "Motor")
         for lang in ("en", "es"):
             for key in (
                 "difficulty_engine", "engine_legacy", "engine_xdc1",
                 "engine_legacy_description", "engine_xdc1_description",
                 "engine_settings_hint", "engine_missing_message",
-                "xdc1_column_layout", "xdc1_layout_standard",
-                "xdc1_layout_wasd",
                 "engine_missing_title", "xdc1_error",
             ):
                 with self.subTest(lang=lang, key=key):

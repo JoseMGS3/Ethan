@@ -1,4 +1,4 @@
-"""Regression tests for Default, MMA, --/++, and Mania tracker nomenclatures."""
+"""Regression tests for Default, MMA and --/++ nomenclatures."""
 import sys
 import tempfile
 import unittest
@@ -84,18 +84,17 @@ class NomenclatureTests(unittest.TestCase):
             ("Custom Alpha++", 11.8),
         )
 
-    def test_images_install_and_interval_classification(self):
-        self.assertIn("Images", names.available_names())
-        self.assertTrue((self.folder / "nomenclatures" / "Images.json").is_file())
+    def test_retired_profiles_are_not_installed_or_listed(self):
+        self.assertEqual(names.available_names(), ["Default", "MMA", "--/++"])
         self.assertTrue(names.images_dir().is_dir())
-        self.assertEqual(
-            names.load_profile("Images")["tiers"],
-            names.load_profile("Mania tracker")["tiers"],
-        )
-        self.assertEqual(
-            names.apply_nomenclature("Low-Beta", 12.08, "Images"),
-            ("Beta low", 12.08),
-        )
+        for retired in ("Images", "Mania tracker"):
+            path = self.folder / "nomenclatures" / (retired + ".json")
+            self.assertFalse(path.exists())
+            path.write_text("{}", encoding="utf-8")
+            self.assertNotIn(retired, names.available_names())
+            self.assertTrue(path.exists())
+        self.assertEqual(names.load_profile("Images")["id"], "Default")
+        self.assertEqual(names.load_profile("Mania tracker")["id"], "MMA")
 
     def test_images_expected_asset_filename_for_all_five_levels(self):
         cases = {
@@ -165,73 +164,6 @@ class NomenclatureTests(unittest.TestCase):
                 (self.folder / "bundle" / "nomenclatures" / "images").resolve(), dirs
             )
 
-    def test_mania_tracker_is_installed_and_selectable(self):
-        self.assertEqual(
-            names.available_names()[:4],
-            ["Default", "MMA", "--/++", "Mania tracker"],
-        )
-        profile_file = self.folder / "nomenclatures" / "Mania tracker.json"
-        self.assertTrue(profile_file.is_file())
-        profile = names.load_profile("Mania tracker")
-        mma = names.load_profile("MMA")
-        self.assertEqual(profile["name"], "Mania tracker")
-        self.assertEqual(profile["numeric_offset"], 0)
-        self.assertEqual(profile["label_mode"], "interval")
-        self.assertEqual(mma["label_mode"], "centered")
-        self.assertEqual(profile["tiers"], mma["tiers"])
-        self.assertEqual(profile["dans"], mma["dans"])
-
-    def test_mania_tracker_uses_integer_based_quintiles(self):
-        examples = [
-            (9.0, ("Reform 9 low", 9.0)),
-            (9.19, ("Reform 9 low", 9.19)),
-            (9.2, ("Reform 9 mid/low", 9.2)),
-            (9.39, ("Reform 9 mid/low", 9.39)),
-            (9.4, ("Reform 9 mid", 9.4)),
-            (9.59, ("Reform 9 mid", 9.59)),
-            (9.6, ("Reform 9 mid/high", 9.6)),
-            (9.79, ("Reform 9 mid/high", 9.79)),
-            (9.8, ("Reform 9 high", 9.8)),
-            (9.99, ("Reform 9 high", 9.99)),
-            (10.0, ("Reform 10 low", 10.0)),
-            (11.14, ("Alpha low", 11.14)),
-            (11.2, ("Alpha mid/low", 11.2)),
-            (11.5, ("Alpha mid", 11.5)),
-            (11.7, ("Alpha mid/high", 11.7)),
-            (11.9, ("Alpha high", 11.9)),
-            (12.08, ("Beta low", 12.08)),
-            (12.4, ("Beta mid", 12.4)),
-            (16.4, ("Emik Zeta mid", 16.4)),
-            (17.4, ("Thaumiel Eta mid", 17.4)),
-            (18.4, ("CloverWisp Theta mid", 18.4)),
-        ]
-        for numeric, expected in examples:
-            with self.subTest(numeric=numeric):
-                self.assertEqual(
-                    names.apply_nomenclature("Mid-Alpha", numeric, "Mania tracker"),
-                    expected,
-                )
-
-    def test_old_local_mania_tracker_json_is_upgraded_in_memory(self):
-        names.ensure_builtin_files()
-        profile_file = self.folder / "nomenclatures" / "Mania tracker.json"
-        old_text = profile_file.read_text(encoding="utf-8")
-        old_text = old_text.replace('"label_mode": "interval"', '"label_mode": "centered"')
-        old_text = old_text.replace('"Alpha"', '"Custom Alpha"')
-        profile_file.write_text(old_text, encoding="utf-8")
-
-        self.assertEqual(
-            names.apply_nomenclature("Low-Alpha", 11.14, "Mania tracker"),
-            ("Custom Alpha low", 11.14),
-        )
-        self.assertEqual(
-            names.apply_nomenclature("Low-Beta", 12.08, "Mania tracker"),
-            ("Beta low", 12.08),
-        )
-        self.assertEqual(names.load_profile("Mania tracker")["label_mode"], "interval")
-        # Preserve the existing JSON and any user edits; no forced overwrite.
-        self.assertEqual(profile_file.read_text(encoding="utf-8"), old_text)
-
     def test_mma_and_other_profiles_do_not_change(self):
         self.assertEqual(
             names.apply_nomenclature("Low-Alpha", 11.14, "MMA"),
@@ -242,10 +174,6 @@ class NomenclatureTests(unittest.TestCase):
             ("Beta mid", 12.0),
         )
         self.assertEqual(
-            names.apply_nomenclature("Low-Beta", 12.0, "Mania tracker"),
-            ("Beta low", 12.0),
-        )
-        self.assertEqual(
             names.apply_nomenclature("Low-Alpha", 11.14, "Default"),
             ("Low-Alpha", 11.14),
         )
@@ -254,24 +182,13 @@ class NomenclatureTests(unittest.TestCase):
             ("Alpha--", 11.14),
         )
 
-    def test_mania_tracker_selection_is_persistent(self):
-        with patch.object(config_manager, "get_config_path",
-                          return_value=self.folder / "config.json"):
-            cfg = config_manager._merge_defaults({"nomenclature": "Mania tracker"})
-            config_manager.save_config(cfg)
-            self.assertEqual(
-                config_manager.load_config()["nomenclature"], "Mania tracker"
-            )
-
-    def test_mania_tracker_does_not_change_unsupported_ranges(self):
-        self.assertEqual(
-            names.apply_nomenclature("<1st", 0.0, "Mania tracker"),
-            ("<1st", 0.0),
-        )
-        self.assertEqual(
-            names.apply_nomenclature("? ? ? ? ?", "N/A", "Mania tracker"),
-            ("? ? ? ? ?", "N/A"),
-        )
+    def test_retired_profile_config_migration(self):
+        images = config_manager._merge_defaults({"nomenclature": "Images"})
+        self.assertEqual(images["nomenclature"], "Default")
+        self.assertIs(images["show_dan_images"], True)
+        mania = config_manager._merge_defaults({"nomenclature": "Mania tracker"})
+        self.assertEqual(mania["nomenclature"], "MMA")
+        self.assertIs(mania["show_dan_images"], False)
 
     def test_default_never_changes_legacy_labels_or_numbers(self):
         for label, numeric in [
@@ -359,11 +276,24 @@ class NomenclatureTests(unittest.TestCase):
     def test_config_roundtrip_preserves_selected_nomenclature(self):
         with patch.object(config_manager, "get_config_path",
                           return_value=self.folder / "config.json"):
-            for selected in ("MMA", "--/++", "Images"):
-                cfg = config_manager._merge_defaults({"nomenclature": selected})
-                self.assertEqual(cfg["nomenclature"], selected)
-                config_manager.save_config(cfg)
-                self.assertEqual(config_manager.load_config()["nomenclature"], selected)
+            for selected in ("Default", "MMA", "--/++", "Custom"):
+                for show in (True, False):
+                    cfg = config_manager._merge_defaults({
+                        "nomenclature": selected, "show_dan_images": show,
+                    })
+                    self.assertEqual(cfg["nomenclature"], selected)
+                    config_manager.save_config(cfg)
+                    reloaded = config_manager.load_config()
+                    self.assertEqual(reloaded["nomenclature"], selected)
+                    self.assertIs(reloaded["show_dan_images"], show)
+
+    def test_images_use_same_dp_for_every_nomenclature(self):
+        for selected in ("Default", "MMA", "--/++"):
+            label, dp = names.apply_nomenclature("Mid-Delta", 14.5, selected)
+            self.assertEqual(dp, 14.5)
+            self.assertEqual(names.image_asset_filename(dp), "delta.webp")
+        self.assertIs(config_manager._merge_defaults({})["show_dan_images"], False)
+        self.assertIs(config_manager._merge_defaults({"show_dan_images": "yes"})["show_dan_images"], False)
 
     def test_color_keys_for_both_formats(self):
         self.assertEqual(names.color_key_from_label("Low-Alpha"), "Alpha")

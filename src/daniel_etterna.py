@@ -7,6 +7,7 @@ import ctypes
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
+from PIL import Image, ImageTk
 
 from pathlib import Path
 
@@ -417,20 +418,23 @@ def _set_dark_title_bar(window):
 root.update_idletasks()
 _set_dark_title_bar(root)
 
-_icon_path = resource_path("icon.ico")
-if os.path.exists(_icon_path):
+def _set_window_icon(window):
+    icon_path = resource_path("icon.ico")
     try:
-        root.iconbitmap(_icon_path)
-    except Exception:
+        window.iconbitmap(icon_path)
+        return
+    except (tk.TclError, OSError):
+        pass
+    # Tk on non-Windows platforms may not accept ICO via iconbitmap.
+    try:
+        with Image.open(icon_path) as icon:
+            window._ethan_icon = ImageTk.PhotoImage(icon.copy(), master=window)
+        window.iconphoto(False, window._ethan_icon)
+    except (tk.TclError, OSError):
         pass
 
-_icon_png_path = resource_path("icon.png")
-if os.path.exists(_icon_png_path):
-    try:
-        _icon_img = tk.PhotoImage(file=_icon_png_path)
-        root.iconphoto(True, _icon_img)
-    except Exception:
-        pass
+
+_set_window_icon(root)
 
 canvas = tk.Canvas(root, width=WINDOW_WIDTH, height=FULL_HEIGHT, bg=BG_COLOR, highlightthickness=0)
 canvas.pack(expand=True, fill="both")
@@ -1094,11 +1098,11 @@ def update_dan_text(dan_label, dan_numeric):
     )
     xpos = 14 + pw + 8
 
-    # An Images nomenclature draws a badge instead of the Dan label.
+    # Optional artwork replaces the Dan label independently of nomenclature.
     # If the artwork is missing or CairoSVG cannot render an SVG, show text.
     dan_photo = None
     if (
-        APP_CONFIG.get("nomenclature") == "Images"
+        APP_CONFIG.get("show_dan_images", False)
         and not is_loading_text(dan_label)
         and dan_label not in ("Invalid Beatmap", "? ? ? ? ?")
         and not dan_label.startswith(("<", ">"))
@@ -1972,6 +1976,7 @@ def open_settings(event=None):
     win.lift()
 
     _set_dark_title_bar(win)
+    _set_window_icon(win)
 
     try:
         win.attributes(
@@ -2177,7 +2182,7 @@ def open_settings(event=None):
     # SKINS — always-visible selection cards, no combobox
     # --------------------------------------------------------
     skins_tab.grid_columnconfigure(0, weight=1)
-    skins_tab.grid_rowconfigure(2, weight=1)
+    skins_tab.grid_rowconfigure(3, weight=1)
 
     tk.Label(
         skins_tab, text=tr("nomenclature_label"),
@@ -2194,10 +2199,13 @@ def open_settings(event=None):
     if selected_nomenclature not in nomenclature_names:
         selected_nomenclature = "Default"
     nomenclature_var = tk.StringVar(master=win, value=selected_nomenclature)
+    show_dan_images_var = tk.BooleanVar(
+        master=win, value=APP_CONFIG.get("show_dan_images", False),
+    )
 
     nomenclature_list = tk.Frame(skins_tab, bg=BG_COLOR)
     nomenclature_list.grid(
-        row=2, column=0, padx=(4, 8), sticky="nsew"
+        row=3, column=0, padx=(4, 8), sticky="nsew"
     )
     nomenclature_list.grid_rowconfigure(0, weight=1)
     nomenclature_list.grid_columnconfigure(0, weight=1)
@@ -2228,10 +2236,17 @@ def open_settings(event=None):
     cards_canvas.bind("<Configure>", _sync_cards_width)
 
     card_widgets = {}
-    sample_dp = 12.08
+    sample_dp = 14.5
+    preview_labels = {}
 
     def _refresh_nomenclature_cards():
         chosen = nomenclature_var.get()
+        show_images = show_dan_images_var.get()
+        image = None
+        if show_images:
+            image = dan_image_renderer.load_dan_image(
+                nomenclature_manager.image_asset_path(sample_dp), 42, master=win,
+            )
         for key, (card, radio, preview) in card_widgets.items():
             active = key == chosen
             bg = "#252B38" if active else "#191919"
@@ -2243,11 +2258,24 @@ def open_settings(event=None):
                 bg=bg, activebackground=bg,
                 fg="#FFFFFF" if active else "#DDDDDD",
             )
-            preview.configure(bg=bg)
+            label, numeric = preview_labels[key]
+            preview_text = f"{label} ({numeric})" if image is None else f"({numeric})"
+            if show_images and image is None:
+                preview_text += tr("images_missing_preview")
+            preview.configure(bg=bg, text=preview_text, image=image or "")
+            preview.image = image
 
     def _select_nomenclature(value):
         nomenclature_var.set(value)
         _refresh_nomenclature_cards()
+
+    tk.Checkbutton(
+        skins_tab, text=tr("show_dan_images"), variable=show_dan_images_var,
+        command=_refresh_nomenclature_cards, bg=BG_COLOR, fg=fg,
+        selectcolor="#343434", activebackground=BG_COLOR,
+        activeforeground=fg, font=normal_font, anchor="w",
+        highlightthickness=0, bd=0,
+    ).grid(row=2, column=0, padx=10, pady=(0, 6), sticky="ew")
 
     for name in nomenclature_names:
         card = tk.Frame(
@@ -2282,24 +2310,14 @@ def open_settings(event=None):
         radio.pack(fill="x", padx=(4, 4), pady=(4, 0))
 
         preview_label, preview_numeric = nomenclature_manager.apply_nomenclature(
-            "Low-Beta", sample_dp, name
+            "Mid-Delta", sample_dp, name
         )
-        preview_text = f"{preview_label} ({preview_numeric:.2f})"
-        image = None
-        if name == "Images":
-            path = nomenclature_manager.image_asset_path(sample_dp)
-            image = dan_image_renderer.load_dan_image(
-                path, 42, master=win
-            )
-            if image is None:
-                preview_text += tr("images_missing_preview")
+        preview_labels[name] = (preview_label, preview_numeric)
         preview = tk.Label(
             card,
-            text=preview_text if image is None else f"({preview_numeric:.2f})",
-            image=image,
             compound="left",
             bg="#191919",
-            fg=DAN_COLORS.get("Beta", "#FFFFFF"),
+            fg=DAN_COLORS.get(nomenclature_manager.color_key_from_label(preview_label), "#FFFFFF"),
             font=small_font,
             anchor="w",
             padx=10,
@@ -2891,9 +2909,6 @@ def open_settings(event=None):
     engine_var = tk.StringVar(
         value=APP_CONFIG.get("difficulty_engine", "Legacy"),
     )
-    xdc1_layout_var = tk.StringVar(
-        value=APP_CONFIG.get("xdc1_column_layout", "standard"),
-    )
     engine_panel = tk.Frame(
         general_content, bg="#141414",
         highlightbackground="#353535", highlightthickness=1, bd=0,
@@ -2946,46 +2961,12 @@ def open_settings(event=None):
             row=option_index, column=0, sticky="ew", pady=(6, 0),
         )
 
-    xdc1_layout_label = tk.Label(
-        engine_body, text=tr("xdc1_column_layout"),
-        bg="#141414", fg=fg, font=small_font, anchor="w",
-    )
-    xdc1_layout_label.grid(
-        row=2, column=0, sticky="ew", padx=(24, 0), pady=(10, 3),
-    )
-    xdc1_layout_radios = []
-    for option_index, layout_name in enumerate(("standard", "wasd")):
-        option = tk.Radiobutton(
-            engine_body, text=tr("xdc1_layout_" + layout_name),
-            value=layout_name, variable=xdc1_layout_var,
-            bg="#141414", fg=fg, selectcolor="#252525",
-            activebackground="#141414", activeforeground=fg,
-            font=small_font, anchor="w", bd=0,
-            highlightthickness=0,
-        )
-        option.grid(
-            row=3 + option_index, column=0, sticky="ew",
-            padx=(24, 0), pady=(2, 0),
-        )
-        xdc1_layout_radios.append(option)
-
-    def _update_layout_visibility(*_):
-        visible = engine_var.get() == "XDC1"
-        for widget in (xdc1_layout_label, *xdc1_layout_radios):
-            if visible:
-                widget.grid()
-            else:
-                widget.grid_remove()
-
-    engine_var.trace_add("write", _update_layout_visibility)
-    _update_layout_visibility()
-
     engine_hint = tk.Label(
         engine_body, text=tr("engine_settings_hint"),
         bg="#141414", fg="#999999", font=small_font,
         justify="left", anchor="w", wraplength=510,
     )
-    engine_hint.grid(row=5, column=0, sticky="ew", pady=(9, 0))
+    engine_hint.grid(row=2, column=0, sticky="ew", pady=(9, 0))
     engine_body.grid_columnconfigure(0, weight=1)
 
     # --------------------------------------------------------
@@ -3229,8 +3210,8 @@ def open_settings(event=None):
             "config_version": config_manager.DEFAULT_CONFIG["config_version"],
             "layout": MODE_NAMES[current_mode],
             "nomenclature": nomenclature_var.get(),
+            "show_dan_images": bool(show_dan_images_var.get()),
             "difficulty_engine": engine_var.get(),
-            "xdc1_column_layout": xdc1_layout_var.get(),
             "include_long_notes": APP_CONFIG.get("include_long_notes", True),
             "main_window_geometry": APP_CONFIG.get("main_window_geometry", ""),
             "window_sizes": dict(APP_CONFIG.get("window_sizes", {})),
@@ -3256,16 +3237,9 @@ def open_settings(event=None):
             )
             return
 
-        engine_changed = (
+        calculation_changed = (
             APP_CONFIG.get("difficulty_engine", "Legacy")
             != new_config["difficulty_engine"]
-        )
-        column_layout_changed = (
-            APP_CONFIG.get("xdc1_column_layout", "standard")
-            != new_config["xdc1_column_layout"]
-        )
-        calculation_changed = engine_changed or (
-            column_layout_changed and new_config["difficulty_engine"] == "XDC1"
         )
         APP_CONFIG = new_config
         if calculation_changed:
@@ -3387,7 +3361,7 @@ def open_settings(event=None):
         highlightthickness=0,
     )
     skins_button_bar.grid(
-        row=3, column=0,
+        row=4, column=0,
         sticky="e", padx=10, pady=(7, 8),
     )
     skins_cancel_button = tk.Button(
@@ -4710,7 +4684,6 @@ def _calculation_snapshot():
             current_map, current_difficulty, current_meter,
             current_description, current_stepstype, current_rate,
             APP_CONFIG.get("difficulty_engine", "Legacy"),
-            APP_CONFIG.get("xdc1_column_layout", "standard"),
             APP_CONFIG.get("include_long_notes", True),
             _ln_toggle_revision,
         )
@@ -4761,7 +4734,7 @@ def calculation_loop():
 
         (
             mp, difficulty, meter, description, stepstype, rate,
-            difficulty_engine, xdc1_column_layout, include_long_notes,
+            difficulty_engine, include_long_notes,
             _ln_revision,
         ) = state
 
@@ -4979,7 +4952,6 @@ def calculation_loop():
                 xdc1_result = etterna_xdc1_pipeline.analyze_etterna_chart(
                     data, selected if extension in (".sm", ".ssc") else None,
                     rate=rate, include_long_notes=include_long_notes,
-                    column_layout=xdc1_column_layout,
                 )
                 SR = xdc1_result["rating"]
                 times = xdc1_result["times"]
@@ -5137,7 +5109,7 @@ def calculation_loop():
                         ),
                     )
                     debug_diagnostics.remember_engine_rating(
-                        state[:-4], difficulty_engine, SR, dan_label,
+                        state[:-3], difficulty_engine, SR, dan_label,
                     )
                 except Exception as diag_exc:
                     # Debugging is observational and must never fail a chart.

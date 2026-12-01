@@ -15,6 +15,10 @@ class EthanBrandingTests(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertIn('root.title("Ethan")', source)
+        self.assertIn('_set_window_icon(root)', source)
+        self.assertIn('_set_window_icon(win)', source)
+        self.assertIn('window.iconbitmap(icon_path)', source)
+        self.assertIn('resource_path("icon.ico")', source)
         self.assertNotIn('root.title(f"DanielEtterna', source)
         self.assertEqual(i18n.t("settings_window_title", "en"), "Ethan - Settings")
         self.assertEqual(i18n.t("settings_window_title", "es"), "Ethan - Opciones")

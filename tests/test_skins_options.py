@@ -17,7 +17,7 @@ class SkinsOptionsTests(unittest.TestCase):
     def test_labels_are_localized(self):
         self.assertEqual(i18n.t("skins_tab", "en"), "Skins")
         self.assertEqual(i18n.t("skins_tab", "es"), "Skins")
-        self.assertIn("12.08", i18n.t("nomenclature_examples", "es"))
+        self.assertIn("14.5", i18n.t("nomenclature_examples", "es"))
 
     def test_cards_are_clickable_and_not_comboboxes(self):
         source = self.source()
@@ -45,12 +45,12 @@ class SkinsOptionsTests(unittest.TestCase):
         self.assertIn("cards_scroll = tk.Scrollbar(", source)
         self.assertIn("def _select_nomenclature(value):", source)
         self.assertIn("nomenclature_var.set(value)", source)
-        self.assertIn("sample_dp = 12.08", source)
-        self.assertIn('"Low-Beta", sample_dp, name', source)
+        self.assertIn("sample_dp = 14.5", source)
+        self.assertIn('"Mid-Delta", sample_dp, name', source)
 
     def test_images_render_and_fall_back_without_changing_dp(self):
         source = self.source()
-        self.assertIn('APP_CONFIG.get("nomenclature") == "Images"', source)
+        self.assertIn('APP_CONFIG.get("show_dan_images", False)', source)
         self.assertIn("nomenclature_manager.image_asset_path(dan_numeric)", source)
         self.assertIn("dan_image_renderer.load_dan_image(", source)
         self.assertIn("canvas.create_image(", source)
@@ -62,11 +62,16 @@ class SkinsOptionsTests(unittest.TestCase):
         self.assertNotIn("images_folder_hint =", source)
         self.assertNotIn('tr("images_detected"', source)
         self.assertNotIn('tr("image_assets_hint"', source)
-        self.assertIn("    skins_button_bar.grid(\n        row=3, column=0,", source)
+        self.assertIn("    skins_button_bar.grid(\n        row=4, column=0,", source)
 
     def test_selection_persists_only_on_save(self):
         source = self.source()
         self.assertIn('"nomenclature": nomenclature_var.get(),', source)
+        self.assertIn('"show_dan_images": bool(show_dan_images_var.get()),', source)
+        self.assertIn('text=tr("show_dan_images"), variable=show_dan_images_var', source)
+        self.assertIn('command=_refresh_nomenclature_cards', source)
+        self.assertIn('preview.configure(bg=bg, text=preview_text, image=image or "")', source)
+        self.assertNotIn('if name == "Images":', source)
         self.assertIn('command=_save_settings,', source)
         self.assertIn('command=_on_close,', source)
         self.assertIn("skins_save_button = tk.Button(", source)

@@ -102,90 +102,13 @@ BUILTIN_PROFILES = json.loads(r'''{
       "19": "Iota",
       "20": "Kappa"
     }
-  },
-  "Mania tracker": {
-    "schema_version": 1,
-    "id": "Mania tracker",
-    "name": "Mania tracker",
-    "label_mode": "interval",
-    "numeric_offset": 0,
-    "tiers": [
-      "low",
-      "mid/low",
-      "mid",
-      "mid/high",
-      "high"
-    ],
-    "dans": {
-      "0": "Intro 3",
-      "1": "Reform 1",
-      "2": "Reform 2",
-      "3": "Reform 3",
-      "4": "Reform 4",
-      "5": "Reform 5",
-      "6": "Reform 6",
-      "7": "Reform 7",
-      "8": "Reform 8",
-      "9": "Reform 9",
-      "10": "Reform 10",
-      "11": "Alpha",
-      "12": "Beta",
-      "13": "Gamma",
-      "14": "Delta",
-      "15": "Epsilon",
-      "16": "Emik Zeta",
-      "17": "Thaumiel Eta",
-      "18": "CloverWisp Theta",
-      "19": "Iota",
-      "20": "Kappa",
-      "-2": "Intro 1",
-      "-1": "Intro 2"
-    }
-  },
-  "Images": {
-    "schema_version": 1,
-    "id": "Images",
-    "name": "Images",
-    "label_mode": "interval",
-    "numeric_offset": 0,
-    "tiers": [
-      "low",
-      "mid/low",
-      "mid",
-      "mid/high",
-      "high"
-    ],
-    "dans": {
-      "0": "Intro 3",
-      "1": "Reform 1",
-      "2": "Reform 2",
-      "3": "Reform 3",
-      "4": "Reform 4",
-      "5": "Reform 5",
-      "6": "Reform 6",
-      "7": "Reform 7",
-      "8": "Reform 8",
-      "9": "Reform 9",
-      "10": "Reform 10",
-      "11": "Alpha",
-      "12": "Beta",
-      "13": "Gamma",
-      "14": "Delta",
-      "15": "Epsilon",
-      "16": "Emik Zeta",
-      "17": "Thaumiel Eta",
-      "18": "CloverWisp Theta",
-      "19": "Iota",
-      "20": "Kappa",
-      "-2": "Intro 1",
-      "-1": "Intro 2"
-    }
   }
 }''')
 _VALID_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,63}\Z")
 # Slash is forbidden in Windows file names. Keep the requested user-facing
 # nomenclature title while using a portable JSON filename.
 _DISPLAY_TO_FILENAME = {"--/++": "PlusMinus"}
+_RETIRED_PROFILES = {"Images": "Default", "Mania tracker": "MMA"}
 
 _IMAGE_CODES = {
     **{i: str(i) for i in range(1, 11)},
@@ -356,8 +279,8 @@ def available_names():
     except OSError:
         pass
     # Display labels need not be valid filenames (e.g. "--/++").
-    builtin_labels = ["Default", "MMA", "--/++", "Mania tracker", "Images"]
-    return builtin_labels + sorted(names - set(BUILTIN_PROFILES))
+    builtin_labels = ["Default", "MMA", "--/++"]
+    return builtin_labels + sorted(names - set(BUILTIN_PROFILES) - set(_RETIRED_PROFILES))
 
 
 def _normalize_legacy_builtin_profile(name, data):
@@ -365,7 +288,7 @@ def _normalize_legacy_builtin_profile(name, data):
 
     Existing JSON files are not overwritten on update; an old MMA.json
     with a -0.5 offset would otherwise classify 12.0 as Beta low instead
-    of Beta mid. Mania tracker also had an earlier centered-mode bug.
+    of Beta mid.
     """
     if (
         name == "MMA"
@@ -375,18 +298,13 @@ def _normalize_legacy_builtin_profile(name, data):
     ):
         data = dict(data)
         data["numeric_offset"] = 0
-    elif (
-        name == "Mania tracker"
-        and data.get("id") == "Mania tracker"
-        and data.get("label_mode") == "centered"
-        and data.get("numeric_offset") == 0
-    ):
-        data = dict(data)
-        data["label_mode"] = "interval"
     return data
 
 
 def load_profile(name):
+    if not isinstance(name, str):
+        name = DEFAULT_NAME
+    name = _RETIRED_PROFILES.get(name, name)
     name = _DISPLAY_TO_FILENAME.get(name, name)
     if not _valid_name(name):
         name = DEFAULT_NAME
@@ -425,7 +343,7 @@ def apply_nomenclature(default_label, default_numeric, name=DEFAULT_NAME):
     display_numeric = default_numeric
     label_numeric = round(float(default_numeric) + float(profile["numeric_offset"]), 2)
     mode = profile["label_mode"]
-    # "interval" (Mania tracker) and "suffix" (--/++) divide each
+    # Custom "interval" and "suffix" (--/++) profiles divide each
     # unshifted integer Dan into five buckets: .00–.19 low, .20–.39
     # mid/low, .40–.59 mid, .60–.79 mid/high, .80–.99 high.
     integer_based = mode in ("suffix", "interval")

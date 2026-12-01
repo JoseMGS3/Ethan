@@ -98,8 +98,8 @@ class PhaseCDisplayTests(unittest.TestCase):
         self.assertEqual(self.mapper(high), ("? ? ? ? ?", "N/A"))
         self.assertEqual(self.mapper(float("nan")), ("? ? ? ? ?", "N/A"))
 
-    def test_xdc1_classification_preserves_five_nomenclatures(self):
-        cases = ("Default", "MMA", "--/++", "Mania tracker", "Images")
+    def test_xdc1_classification_preserves_three_nomenclatures(self):
+        cases = ("Default", "MMA", "--/++")
         for raw in (11.28, 12.04, 16.98, 19.60):
             default_label, numeric = self.mapper(raw)
             for skin in cases:

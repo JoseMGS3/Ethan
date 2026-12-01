@@ -13,8 +13,8 @@ DEFAULT_CONFIG = {
     "language": i18n.DEFAULT_LANGUAGE,
     "layout": "full",
     "nomenclature": "Default",
+    "show_dan_images": False,
     "difficulty_engine": "Legacy",
-    "xdc1_column_layout": "standard",
     "include_long_notes": True,
     "main_window_geometry": "",
     "window_sizes": {
@@ -107,17 +107,21 @@ def _merge_defaults(data):
     nomenclature = data.get("nomenclature")
     if isinstance(nomenclature, str) and nomenclature.strip():
         result["nomenclature"] = nomenclature.strip()
+    # Migrate retired built-ins without deleting user-owned JSON files.
+    if result["nomenclature"] == "Images":
+        result["nomenclature"] = "Default"
+        result["show_dan_images"] = True
+    elif result["nomenclature"] == "Mania tracker":
+        result["nomenclature"] = "MMA"
+    show_images = data.get("show_dan_images")
+    if isinstance(show_images, bool):
+        result["show_dan_images"] = show_images
 
     # Default to the old engine for every existing installation. Do not
     # persist unexpected values from modified or outdated configs.
     engine = data.get("difficulty_engine")
     if engine in ("Legacy", "XDC1"):
         result["difficulty_engine"] = engine
-
-    # Physical key layouts only affect XDC1; old installs keep the original grouping.
-    column_layout = data.get("xdc1_column_layout")
-    if column_layout in ("standard", "wasd"):
-        result["xdc1_column_layout"] = column_layout
 
     # Existing installations keep LNs enabled until the user toggles them.
     include_long_notes = data.get("include_long_notes")
