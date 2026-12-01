@@ -49,12 +49,19 @@ directory. Real absolute chart paths are also accepted. These overrides are
 process environment settings, not saved GUI fields; the selected root still
 must exist. Do not run the app as root to modify read-only themes.
 
-Linux uses installed desktop fonts and native Tk scaling, compensated for the
-pixel-based overlay geometry. Local shortcuts work; global shortcuts and
-always-on-top behavior across Wayland compositors are not guaranteed. Debug
-mode writes debug.log and prints to the terminal used to launch Ethan; it
-does not allocate a new terminal window yet. Real Etterna gameplay still
-needs verification on Linux.
+Linux uses desktop fonts and native Tk scaling. Global shortcuts are opt-in:
+X11 polls only the configured keys and modifier states, without consuming
+keystrokes; Wayland uses the XDG GlobalShortcuts portal (requires a compatible
+desktop portal backend and user permission). The compositor may assign
+different keys; check its shortcut configuration. If unavailable, Ethan falls
+back to local shortcuts. No root or input-device permissions are required.
+X11 polling can miss very short presses. Always-on-top depends on the window
+manager/compositor. Debug mode opens an available terminal (xterm, Konsole,
+XFCE Terminal, Kitty, or Alacritty) following debug.log; if no
+terminal is installed the log remains available. Closing a terminal manually
+does not stop Ethan; terminal-server implementations may leave a window open
+after disabling debug. Real Etterna gameplay and real Wayland desktop
+integration still need verification.
 
 ## Name and settings compatibility
 

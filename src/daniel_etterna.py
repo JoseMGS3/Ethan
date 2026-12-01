@@ -21,6 +21,7 @@ import chart_loader
 import config_manager
 import i18n
 import global_hotkeys
+import linux_hotkeys
 import nomenclature_manager
 import dan_image_renderer
 import xdc1_adapter
@@ -68,6 +69,11 @@ except OSError:
 debug_diagnostics.configure(
     config_manager.get_config_dir(), APP_CONFIG.get("debug_mode", False),
 )
+if os.name != "nt" and debug_diagnostics.enabled:
+    try:
+        debug_console.set_visible(True, config_manager.get_config_dir() / "debug.log")
+    except OSError as exc:
+        print("[Debug] Terminal unavailable:", exc)
 current_language = i18n.normalize_language(
     APP_CONFIG.get("language", i18n.DEFAULT_LANGUAGE)
 )
@@ -273,7 +279,8 @@ _settings_window = None
 
 # Por defecto las keybinds son locales. El hook global de Windows
 # solo se activa si el usuario marca la opción correspondiente.
-hotkey_manager = global_hotkeys.GlobalHotkeyManager()
+hotkey_manager = (global_hotkeys.GlobalHotkeyManager() if os.name == "nt"
+                  else linux_hotkeys.LinuxHotkeyManager())
 _global_hotkeys_active = False
 _local_key_dispatch_installed = False
 
@@ -1660,6 +1667,9 @@ def _handle_hotkey_action(action):
 
 
 def _poll_global_hotkeys():
+    global _global_hotkeys_active
+    if os.name != "nt":
+        _global_hotkeys_active = hotkey_manager.active
     if not _global_hotkeys_active:
         return
 
@@ -1771,17 +1781,15 @@ def apply_keybinds():
 
     # Reiniciar el hook para aplicar inmediatamente cambios de teclas
     # o del checkbox.
-    try:
-        hotkey_manager.stop()
-    except Exception:
-        pass
+    if os.name == "nt" or not current_global_hotkeys:
+        try:
+            hotkey_manager.stop()
+        except Exception:
+            pass
 
     _global_hotkeys_active = False
 
-    if (
-        current_global_hotkeys
-        and os.name == "nt"
-    ):
+    if current_global_hotkeys and hotkey_manager.supported:
         hotkey_manager.set_bindings(
             current_keybinds,
             current_language,
@@ -2852,7 +2860,7 @@ def open_settings(event=None):
         bd=0,
         state=(
             "normal"
-            if os.name == "nt"
+            if hotkey_manager.supported
             else "disabled"
         ),
     )
@@ -3482,7 +3490,7 @@ def open_settings(event=None):
             config_manager.get_config_dir(), new_config["debug_mode"],
         )
         try:
-            debug_console.set_visible(new_config["debug_mode"])
+            debug_console.set_visible(new_config["debug_mode"], config_manager.get_config_dir() / "debug.log")
             if new_config["debug_mode"]:
                 debug_diagnostics.emit("[Debug] Console enabled")
         except OSError as exc:
@@ -5634,6 +5642,11 @@ def _on_app_close():
     try:
         hotkey_manager.stop()
     except Exception:
+        pass
+
+    try:
+        debug_console.set_visible(False)
+    except OSError:
         pass
 
     root.destroy()

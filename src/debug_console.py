@@ -48,9 +48,12 @@ class _ConsoleStream:
         return "utf-8"
 
 
-def set_visible(value):
+def set_visible(value, log_path=None):
     global _owned, _stream, _previous
     if os.name != "nt":
+        if sys.platform.startswith("linux"):
+            import linux_debug_terminal
+            linux_debug_terminal.set_visible(value, log_path)
         return
     from ctypes import wintypes
     kernel = ctypes.windll.kernel32

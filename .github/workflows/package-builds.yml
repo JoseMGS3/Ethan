@@ -15,11 +15,13 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Linux build and X11 test dependencies
-        run: sudo apt-get update && sudo apt-get install -y g++ python3-tk xvfb xauth fonts-dejavu-core
+        run: sudo apt-get update && sudo apt-get install -y g++ python3-tk xvfb xauth fonts-dejavu-core xterm dbus-x11
       - name: Build native executable
         run: bash build_linux.sh
       - name: Run source regression suite
         run: .venv-linux-build/bin/python -m unittest discover -s tests -v
+      - name: Verify Linux desktop integrations
+        run: xvfb-run -a dbus-run-session -- .venv-linux-build/bin/python -m unittest discover -s tests -p "test_linux_desktop.py" -v
       - name: Smoke test source GUI
         run: xvfb-run -a .venv-linux-build/bin/python src/daniel_etterna.py --smoke-test
       - name: Smoke test standalone package outside repository
@@ -45,6 +47,15 @@ jobs:
       - name: Build Windows executable
         shell: cmd
         run: call build_windows.bat
+      - name: Smoke test standalone Windows package
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP "ethan-smoke"
+          New-Item -ItemType Directory -Force $tmp
+          Copy-Item dist/Ethan.exe $tmp
+          $p = Start-Process -FilePath "$tmp/Ethan.exe" -ArgumentList "--smoke-test" -WorkingDirectory $tmp -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Smoke test timed out" }
+          if ($p.ExitCode -ne 0) { throw "Smoke test exited $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: Ethan-windows-x86_64

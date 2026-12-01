@@ -38,6 +38,7 @@ if errorlevel 1 (
 
 echo Packaging the app, SVGs, PNGs and WebP images...
 py -m PyInstaller --clean --noconfirm --onefile %APP_WINDOW_MODE% --name %APP_BINARY_NAME% ^
+  --hidden-import PIL._tkinter_finder ^
   --icon "src\icon.ico" ^
   --add-data "src\icon.ico;." ^
   --add-data "bridges;bridges" ^

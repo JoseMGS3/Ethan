@@ -57,6 +57,13 @@ def run(app):
     try:
         root.update()
         assert root.title() == "Ethan"
+        if sys.platform.startswith("linux"):
+            from linux_hotkeys import LinuxHotkeyManager
+            manager = LinuxHotkeyManager()
+            manager.set_bindings({"cycle_mode": "F8"})
+            if os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+                assert manager.start(), manager.error
+                manager.stop()
         for _ in range(3):
             app["cycle_mode"]()
             root.update()

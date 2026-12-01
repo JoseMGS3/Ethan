@@ -5,3 +5,7 @@ svg2png-py>=1.1.0
 
 # Build dependency
 PyInstaller
+
+# Linux-only desktop integrations
+python-xlib>=0.33; sys_platform == "linux"
+dbus-next>=0.2.3; sys_platform == "linux"

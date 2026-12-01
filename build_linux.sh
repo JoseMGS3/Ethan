@@ -35,6 +35,8 @@ echo "Preparing Dan artwork..."
 
 echo "Packaging Ethan for Linux..."
 "$PYTHON" -m PyInstaller --clean --noconfirm --onefile --name Ethan-linux \
+  --hidden-import PIL._tkinter_finder \
+  --collect-submodules Xlib \
   --add-data "src/icon.ico:." \
   --add-data "bridges:bridges" \
   --add-binary "src/xdc1:." \
