@@ -165,6 +165,99 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         self.assertIn("def _get_xdc1_default_dan_from_diff(diff):", source)
         self.assertIn("nomenclature_manager.apply_nomenclature(", source)
 
+    def _engine_dispatch_scope(self):
+        from unittest.mock import Mock
+        import time
+        names = {"_calculate_chart_difficulty", "apply_etterna_rate"}
+        methods = [
+            node for node in self.tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in names
+        ]
+        env = {
+            "time": time,
+            "chart_loader": Mock(),
+            "etterna_xdc1_pipeline": Mock(),
+            "algorithm": Mock(),
+        }
+        exec(compile(ast.fix_missing_locations(
+            ast.Module(body=methods, type_ignores=[]),
+        ), "<engine dispatch>", "exec"), env)
+        return env
+
+    def test_xdc1_never_uses_legacy_parser_or_calculator(self):
+        for fmt in ("sm", "ssc", "osu"):
+            with self.subTest(format=fmt):
+                env = self._engine_dispatch_scope()
+                data = {"format": fmt}
+                selected = {"warps": [(4, 4)]} if fmt != "osu" else None
+                loader = env["chart_loader"]
+                loader.convert_stepmania_chart.side_effect = NotImplementedError("WARPS")
+                result = {"rating": 12, "times": [0, 1], "strain": [1, 2]}
+                pipeline = env["etterna_xdc1_pipeline"]
+                pipeline.analyze_etterna_chart.return_value = result
+                output = env["_calculate_chart_difficulty"](
+                    data, selected, 1.25, "XDC1", False,
+                )
+                pipeline.analyze_etterna_chart.assert_called_once_with(
+                    data, selected, rate=1.25, include_long_notes=False,
+                )
+                loader.convert_stepmania_chart.assert_not_called()
+                env["algorithm"].calculate_notes.assert_not_called()
+                self.assertEqual(output[:5], (12, [0, 1], [1, 2], {}, result))
+                self.assertGreaterEqual(output[5], 0)
+
+    def test_legacy_preserves_float_timing_and_od(self):
+        for fmt in ("sm", "ssc", "osu"):
+            with self.subTest(format=fmt):
+                env = self._engine_dispatch_scope()
+                notes = [(0, 123.45), (1, 678.9)]
+                data = {"format": fmt, "notes": notes, "od": 7}
+                selected = {} if fmt != "osu" else None
+                loader = env["chart_loader"]
+                loader.convert_stepmania_chart.return_value = (notes, {})
+                algo = env["algorithm"]
+                algo.calculate_notes.return_value = (8, [0, 1], [1, 2], {})
+                result = env["_calculate_chart_difficulty"](
+                    data, selected, 1.25, "Legacy", False,
+                )
+                if fmt == "osu":
+                    loader.convert_stepmania_chart.assert_not_called()
+                else:
+                    loader.convert_stepmania_chart.assert_called_once_with(data, selected)
+                algo.calculate_notes.assert_called_once_with(
+                    notes=[(col, ms / 1.25) for col, ms in notes],
+                    keycount=4, mod="NM", od=7 if fmt == "osu" else 9,
+                )
+                env["etterna_xdc1_pipeline"].analyze_etterna_chart.assert_not_called()
+                self.assertEqual(result[:5], (8, [0, 1], [1, 2], {}, None))
+
+    def test_engine_errors_do_not_fall_back_to_the_other_engine(self):
+        for engine in ("Legacy", "XDC1"):
+            with self.subTest(engine=engine):
+                env = self._engine_dispatch_scope()
+                loader = env["chart_loader"]
+                pipeline = env["etterna_xdc1_pipeline"]
+                loader.convert_stepmania_chart.side_effect = NotImplementedError("Legacy WARPS")
+                pipeline.analyze_etterna_chart.side_effect = NotImplementedError("XDC1 WARPS")
+                with self.assertRaisesRegex(NotImplementedError, engine + " WARPS"):
+                    env["_calculate_chart_difficulty"](
+                        {"format": "ssc"}, {"warps": [(4, 4)]}, 1, engine, True,
+                    )
+                if engine == "XDC1":
+                    loader.convert_stepmania_chart.assert_not_called()
+                else:
+                    pipeline.analyze_etterna_chart.assert_not_called()
+                env["algorithm"].calculate_notes.assert_not_called()
+
+    def test_calculation_loop_calls_the_isolated_dispatch(self):
+        loop = next(node for node in self.tree.body
+                    if isinstance(node, ast.FunctionDef)
+                    and node.name == "calculation_loop")
+        code = ast.get_source_segment(self.source, loop)
+        self.assertIn("_calculate_chart_difficulty(", code)
+        self.assertNotIn("convert_stepmania_chart(", code)
+        self.assertNotIn("analyze_etterna_chart(", code)
+
     def test_chart_publication_rejects_outdated_bridge_snapshots(self):
         from unittest.mock import Mock
         method = next(node for node in self.tree.body

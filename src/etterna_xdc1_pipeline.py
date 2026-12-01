@@ -167,6 +167,8 @@ def analyze_etterna_chart(data, selected_chart=None, *, rate=1.0,
     Return the data the existing GUI needs without changing Legacy.
     """
     notes = chart_loader.normalize_chart_notes(data, selected_chart)
+    if not notes:
+        raise ValueError("Chart contains no playable notes")
     rated_notes = chart_loader.rate_normalized_notes(
         notes, rate=rate, include_long_notes=include_long_notes,
     )

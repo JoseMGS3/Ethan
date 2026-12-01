@@ -401,6 +401,15 @@ class EtternaPipelineTests(unittest.TestCase):
         self.assertTrue((actual["times"] == baseline["times"]).all())
         self.assertTrue((actual["strain"] == baseline["strain"]).all())
 
+    def test_empty_chart_is_rejected_before_native_analysis(self):
+        with patch.object(pipeline.chart_loader, "normalize_chart_notes",
+                          return_value=[]), patch.object(
+            pipeline.xdc1_adapter, "analyze_notes",
+        ) as native:
+            with self.assertRaisesRegex(ValueError, "no playable notes"):
+                pipeline.analyze_etterna_chart({"format": "ssc"}, {})
+            native.assert_not_called()
+
     def test_selected_chart_must_be_supplied_and_warps_are_rejected(self):
         data = self.write(
             "warped.sm",

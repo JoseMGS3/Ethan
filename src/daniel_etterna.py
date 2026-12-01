@@ -4896,6 +4896,39 @@ def _publish_calculation_error(state, detail):
     update_dan_text("Invalid Beatmap", detail)
 
 
+def _calculate_chart_difficulty(data, selected, rate, difficulty_engine,
+                                include_long_notes):
+    """Dispatch a selected chart without running the other engine's parser."""
+    if difficulty_engine == "XDC1":
+        engine_started = time.perf_counter()
+        xdc1_result = etterna_xdc1_pipeline.analyze_etterna_chart(
+            data, selected, rate=rate, include_long_notes=include_long_notes,
+        )
+        SR = xdc1_result["rating"]
+        times = xdc1_result["times"]
+        strain = xdc1_result["strain"]
+        factors = {}
+    else:
+        # Keep Legacy's original floating-point notes and OD unchanged.
+        if data["format"] in ("sm", "ssc"):
+            notes, _ = chart_loader.convert_stepmania_chart(data, selected)
+            od = 9
+        else:
+            notes = data["notes"]
+            od = data["od"]
+        if not notes:
+            raise ValueError("Chart contains no playable notes")
+        engine_started = time.perf_counter()
+        rated_notes = apply_etterna_rate(notes, rate)
+        SR, times, strain, factors = algorithm.calculate_notes(
+            notes=rated_notes, keycount=4, mod="NM", od=od,
+        )
+        xdc1_result = None
+
+    engine_elapsed_ms = (time.perf_counter() - engine_started) * 1000.0
+    return SR, times, strain, factors, xdc1_result, engine_elapsed_ms
+
+
 def calculation_loop():
 
     global last_state
@@ -4976,6 +5009,7 @@ def calculation_loop():
             # .SM / .SSC
             # =================================================
 
+            selected = None
             if extension in (
                 ".sm",
                 ".ssc"
@@ -5033,24 +5067,6 @@ def calculation_loop():
                 )
 
 
-                notes, ignored = (
-                    chart_loader
-                    .convert_stepmania_chart(
-                        data,
-                        selected
-                    )
-                )
-
-
-                # Daniel originalmente necesita
-                # un OD para algunas fórmulas.
-                #
-                # .sm/.ssc no poseen OverallDifficulty
-                # equivalente al de osu!, así que
-                # mantenemos el valor que ya usábamos.
-                od = 9
-
-
             # =================================================
             # .OSU
             # =================================================
@@ -5104,16 +5120,6 @@ def calculation_loop():
                     )
 
 
-                notes = data["notes"]
-
-                ignored = {}
-
-
-                # Aquí sí conservamos el OD
-                # original del .osu.
-                od = data["od"]
-
-
             # =================================================
             # OTRO FORMATO
             # =================================================
@@ -5126,36 +5132,11 @@ def calculation_loop():
                 )
 
 
-            if not notes:
-
-                raise ValueError(
-                    "Chart contains no playable notes"
+            SR, times, strain, factors, xdc1_result, engine_elapsed_ms = (
+                _calculate_chart_difficulty(
+                    data, selected, rate, difficulty_engine, include_long_notes,
                 )
-
-
-            engine_started = time.perf_counter()
-
-            # Normalize only the selected chart when XDC1 is active.
-            # The Legacy calculator keeps its original note format.
-            if difficulty_engine == "XDC1":
-                xdc1_result = etterna_xdc1_pipeline.analyze_etterna_chart(
-                    data, selected if extension in (".sm", ".ssc") else None,
-                    rate=rate, include_long_notes=include_long_notes,
-                )
-                SR = xdc1_result["rating"]
-                times = xdc1_result["times"]
-                strain = xdc1_result["strain"]
-                factors = {}
-            else:
-                rated_notes = apply_etterna_rate(notes, rate)
-                SR, times, strain, factors = algorithm.calculate_notes(
-                    notes=rated_notes, keycount=4, mod="NM", od=od,
-                )
-                xdc1_result = None
-
-            engine_elapsed_ms = (
-                time.perf_counter() - engine_started
-            ) * 1000.0
+            )
 
             # The song, rate or engine may have changed during computation.
             if connection_phase != "ready" or state != _calculation_snapshot():
@@ -5273,7 +5254,7 @@ def calculation_loop():
             if debug_diagnostics.enabled:
                 try:
                     source_counts = debug_diagnostics.count_chart_notes(
-                        data, selected if extension in (".sm", ".ssc") else None,
+                        data, selected,
                     )
                     bridge_status = _bridge_diagnostics(rate)
                     debug_diagnostics.report_calculation(
