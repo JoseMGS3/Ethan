@@ -48,6 +48,37 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(bridges.install(self.root, "Rebirth"), 1)
         self.assertEqual(bridges.plan(self.root, "Rebirth"), {})
 
+    def test_line_endings_do_not_trigger_false_bridge_update(self):
+        select = self.screen("ScreenSelectMusic decorations")
+        self.screen("ScreenGameplay overlay")
+        bridges.install(self.root, "Rebirth")
+        for name in bridges.SCREENS["ScreenSelectMusic decorations"]:
+            actor = select.parent / name
+            data = actor.read_bytes().replace(b"\r\n", b"\n")
+            actor.write_bytes(data.replace(b"\n", b"\r\n"))
+        self.assertEqual(bridges.plan(self.root, "Rebirth"), {})
+        actor = select.parent / "daniel_bridge.lua"
+        actor.write_bytes(actor.read_bytes() + b"\n-- user change")
+        changes = bridges.plan(self.root, "Rebirth")
+        self.assertEqual(bridges.change_details(changes, self.root, "Rebirth"),
+                         [("daniel_bridge.lua", "outdated")])
+
+    def test_status_distinguishes_missing_actor_outdated_actor_and_hook(self):
+        select = self.screen("ScreenSelectMusic decorations")
+        self.screen("ScreenGameplay overlay")
+        bridges.install(self.root, "Rebirth")
+        (select.parent / "daniel_bridge.lua").unlink()
+        (select.parent / "daniel_menu_bridge.lua").write_text("-- old")
+        select.write_text('local t = Def.ActorFrame {}\nreturn t\n')
+        changes = bridges.plan(self.root, "Rebirth")
+        self.assertEqual(set(bridges.change_details(changes, self.root, "Rebirth")), {
+            ("ScreenSelectMusic decorations/default.lua", "hook"),
+            ("daniel_bridge.lua", "missing"),
+            ("daniel_menu_bridge.lua", "outdated"),
+        })
+        bridges.install(self.root, "Rebirth")
+        self.assertEqual(bridges.plan(self.root, "Rebirth"), {})
+
     def test_inherited_screen_keeps_parent_untouched(self):
         self.screen("ScreenSelectMusic decorations")
         (self.theme / "metrics.ini").write_text("[Global]\nFallbackTheme=Parent\n")

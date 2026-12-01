@@ -186,10 +186,29 @@ def _profile_rank(dp, profile):
     return level, index
 
 
+def _legacy_artwork(label):
+    """Map the actual three-tier Default label to single-sign artwork."""
+    match = re.fullmatch(r"(Low|Mid|High)-(.+)", label or "")
+    if not match:
+        return None
+    tier, rank_name = match.groups()
+    ordinal = re.fullmatch(r"(\d+)(?:st|nd|rd|th)?", rank_name)
+    if ordinal:
+        level = int(ordinal.group(1))
+    else:
+        code = rank_name.lower().split()[-1]
+        level = next((i for i, name in _IMAGE_CODES.items() if name == code), None)
+    if level not in _IMAGE_CODES:
+        return None
+    # Artwork suffixes low/mid-low/plain/mid-high/high are --/-/plain/+/++.
+    return level, {"Low": 1, "Mid": 2, "High": 3}[tier]
+
+
 def image_asset_filename(dp, nomenclature=None, label=None):
-    """Resolve artwork for the selected label without changing numeric DP.
+    """Resolve the displayed rank and tier without changing numeric DP.
 
     Calls without a nomenclature retain the original five-bucket lookup.
+    Default uses only single-minus, plain and single-plus artwork.
     """
     if isinstance(dp, bool) or not isinstance(dp, (int, float)) or not math.isfinite(dp):
         return None
@@ -199,25 +218,30 @@ def image_asset_filename(dp, nomenclature=None, label=None):
     if nomenclature is not None:
         profile = load_profile(nomenclature)
         rank = None if profile["label_mode"] == "legacy" else _profile_rank(dp, profile)
+        # If a custom profile cannot classify this DP, apply_nomenclature
+        # preserves the original Default label. Never draw an unrelated badge.
         if rank is not None:
-            level, index = rank
-            bucket = round(index * 4 / (len(profile["tiers"]) - 1))
-        else:
-            # Default uses three tiers. Honor the actual displayed label,
-            # including when rounding DP crosses an integer boundary.
-            match = re.fullmatch(r"(Low|Mid|High)-(.+)", label or "")
-            if match:
-                tier, rank_name = match.groups()
-                ordinal = re.fullmatch(r"(\d+)(?:st|nd|rd|th)", rank_name)
-                if ordinal:
-                    level = int(ordinal.group(1))
-                else:
-                    level = next((i for i, code in _IMAGE_CODES.items()
-                                  if code == rank_name.lower()), level)
-                bucket = {"Low": 0, "Mid": 2, "High": 4}[tier]
+            rank_level, index = rank
+            tier = profile["tiers"][index]
+            name = profile["dans"][str(rank_level)]
+            expected = name + tier if profile["label_mode"] == "suffix" else name + " " + tier
+            if label is None or label == expected:
+                level = rank_level
+                count = len(profile["tiers"])
+                bucket = index + 1 if count == 3 else round(index * 4 / (count - 1))
             else:
-                fraction = value - level
-                bucket = 0 if fraction < 1 / 3 else (2 if fraction < 2 / 3 else 4)
+                actual = _legacy_artwork(label)
+                if actual is None:
+                    return None
+                level, bucket = actual
+        elif label is not None:
+            actual = _legacy_artwork(label)
+            if actual is None:
+                return None
+            level, bucket = actual
+        else:
+            fraction = value - level
+            bucket = 1 if fraction < 1 / 3 else (2 if fraction < 2 / 3 else 3)
     code = _IMAGE_CODES.get(level)
     if code is None:
         return None

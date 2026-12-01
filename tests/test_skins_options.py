@@ -17,7 +17,7 @@ class SkinsOptionsTests(unittest.TestCase):
     def test_labels_are_localized(self):
         self.assertEqual(i18n.t("skins_tab", "en"), "Skins")
         self.assertEqual(i18n.t("skins_tab", "es"), "Skins")
-        self.assertIn("14.5", i18n.t("nomenclature_examples", "es"))
+        self.assertIn("14.43", i18n.t("nomenclature_examples", "es"))
 
     def test_cards_are_clickable_and_not_comboboxes(self):
         source = self.source()
@@ -48,7 +48,7 @@ class SkinsOptionsTests(unittest.TestCase):
         self.assertIn("cards_scroll = tk.Scrollbar(", source)
         self.assertIn("def _select_nomenclature(value):", source)
         self.assertIn("nomenclature_var.set(value)", source)
-        self.assertIn("sample_dp = 14.5", source)
+        self.assertIn("sample_dp = 14.43", source)
         self.assertIn('"Mid-Delta", sample_dp, name', source)
 
     def test_images_render_and_fall_back_without_changing_dp(self):

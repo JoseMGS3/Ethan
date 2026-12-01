@@ -2356,7 +2356,7 @@ def open_settings(event=None):
     cards_canvas.bind("<Configure>", _sync_cards_width)
 
     card_widgets = {}
-    sample_dp = 14.5
+    sample_dp = 14.43
     preview_labels = {}
 
     def _refresh_nomenclature_cards():
@@ -3125,9 +3125,18 @@ def open_settings(event=None):
 
     def _bridge_check(event=None):
         try:
-            changes = bridge_installer.plan(path_var.get().strip(), bridge_theme.get())
-            bridge_status.set(tr("bridges_needed" if changes else "bridges_installed",
-                                 count=len(changes)))
+            etterna_path = path_var.get().strip()
+            theme = bridge_theme.get()
+            changes = bridge_installer.plan(etterna_path, theme)
+            status = tr("bridges_needed" if changes else "bridges_installed",
+                        count=len(changes))
+            if changes:
+                details = bridge_installer.change_details(changes, etterna_path, theme)
+                status += "\n\n" + "\n".join(
+                    f"{name}: {tr('bridge_status_' + reason)}"
+                    for name, reason in details
+                )
+            bridge_status.set(status)
             install_bridge_button.configure(state="normal" if changes else "disabled")
         except (OSError, ValueError, UnicodeError, bridge_installer.configparser.Error) as exc:
             bridge_status.set(tr("bridges_unsupported", error=exc))

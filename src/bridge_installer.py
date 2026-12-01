@@ -109,6 +109,27 @@ def _inject(raw, names):
     return raw[:match.start()] + lines + raw[match.start():]
 
 
+def _same_actor(installed, bundled):
+    """Git and Windows may use different newlines for identical Lua scripts."""
+    return installed.replace(b"\r\n", b"\n") == bundled.replace(b"\r\n", b"\n")
+
+
+def change_details(changes, root, theme):
+    """Describe each planned change, without modifying or guessing its version."""
+    base = Path(root).resolve() / "Themes" / theme
+    actors = {actor for group in SCREENS.values() for actor in group}
+    details = []
+    for path in changes:
+        if path.name in actors:
+            reason = "outdated" if path.is_file() else "missing"
+            display = path.name
+        else:
+            reason = "hook"
+            display = path.relative_to(base).as_posix()
+        details.append((display, reason))
+    return details
+
+
 def plan(root, name, source=None):
     """Return changed files only; never write during validation."""
     if name not in themes(root):
@@ -147,7 +168,7 @@ def plan(root, name, source=None):
             if not path.resolve().is_relative_to(theme.resolve()):
                 raise ValueError("Linked actor outside the selected theme.")
             data = (source / actor).read_bytes()
-            if not path.is_file() or path.read_bytes() != data:
+            if not path.is_file() or not _same_actor(path.read_bytes(), data):
                 changes[path] = data
     for path in changes:
         if not path.resolve().is_relative_to(theme.resolve()):

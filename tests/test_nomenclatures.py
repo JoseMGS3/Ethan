@@ -290,18 +290,18 @@ class NomenclatureTests(unittest.TestCase):
     def test_images_follow_selected_nomenclature_without_changing_dp(self):
         for selected, expected in (
             ("Default", "delta.webp"),
-            ("MMA", "epsilon-low.webp"),
+            ("MMA", "delta-high.webp"),
             ("--/++", "delta.webp"),
         ):
-            label, dp = names.apply_nomenclature("Mid-Delta", 14.5, selected)
-            self.assertEqual(dp, 14.5)
+            label, dp = names.apply_nomenclature("Mid-Delta", 14.43, selected)
+            self.assertEqual(dp, 14.43)
             self.assertEqual(names.image_asset_filename(dp, selected, label), expected)
         self.assertEqual(names.image_asset_filename(14.25, "Default", "Low-Delta"),
-                         "delta-low.webp")
+                         "delta-mid-low.webp")
         self.assertEqual(names.image_asset_filename(14.25, "--/++", "Delta-"),
                          "delta-mid-low.webp")
         self.assertEqual(names.image_asset_filename(15.0, "Default", "High-Delta"),
-                         "delta-high.webp")
+                         "delta-mid-high.webp")
         # Custom profiles use their own rank offset and tier classification.
         names.ensure_builtin_files()
         custom = self.folder / "nomenclatures" / "Custom.json"
@@ -313,6 +313,44 @@ class NomenclatureTests(unittest.TestCase):
         self.assertEqual(names.image_asset_filename(dp, "Custom", label), "zeta-low.webp")
         self.assertIs(config_manager._merge_defaults({})["show_dan_images"], False)
         self.assertIs(config_manager._merge_defaults({"show_dan_images": "yes"})["show_dan_images"], False)
+
+    def test_default_badges_only_use_single_signs_for_every_rank(self):
+        for level, code in names._IMAGE_CODES.items():
+            ext = "svg" if level <= 10 else "webp"
+            suffix = {1: "st", 2: "nd", 3: "rd"}.get(level, "th")
+            rank = str(level) + suffix if level <= 10 else code.title()
+            for tier, part, fraction in (("Low", "-mid-low", 0.1),
+                                          ("Mid", "", 0.5),
+                                          ("High", "-mid-high", 0.9)):
+                with self.subTest(level=level, tier=tier):
+                    label = tier + "-" + rank
+                    self.assertEqual(names.image_asset_filename(
+                        level + fraction, "Default", label), f"{code}{part}.{ext}")
+        self.assertEqual(names.image_asset_filename(11.0, "Default", "High-10th"),
+                         "10-mid-high.svg")
+        self.assertIsNone(names.image_asset_filename(14.43, "Default", "Unknown"))
+        self.assertEqual(names.image_asset_filename(10.05, "Default"), "10-mid-low.svg")
+        self.assertEqual(names.image_asset_filename(10.95, "Default"), "10-mid-high.svg")
+
+    def test_five_tier_profiles_keep_all_five_signs(self):
+        for index, part in enumerate(names._IMAGE_TIERS):
+            for profile, value in (("--/++", 10.0 + 0.2 * index + 0.1),
+                                   ("MMA", 9.5 + 0.2 * index + 0.1)):
+                label, dp = names.apply_nomenclature("Mid-10th", value, profile)
+                self.assertEqual(names.image_asset_filename(dp, profile, label),
+                                 "10" + part + ".svg")
+
+    def test_unclassified_custom_profile_uses_actual_default_label(self):
+        names.ensure_builtin_files()
+        custom = self.folder / "nomenclatures" / "Custom.json"
+        template = names.load_profile("MMA")
+        template["dans"].pop("14")
+        import json
+        custom.write_text(json.dumps(template), encoding="utf-8")
+        label, dp = names.apply_nomenclature("High-Delta", 14.4, "Custom")
+        self.assertEqual(label, "High-Delta")
+        self.assertEqual(names.image_asset_filename(dp, "Custom", label),
+                         "delta-mid-high.webp")
 
     def test_color_keys_for_both_formats(self):
         self.assertEqual(names.color_key_from_label("Low-Alpha"), "Alpha")
