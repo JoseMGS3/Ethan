@@ -135,7 +135,7 @@ class EtternaPipelineTests(unittest.TestCase):
                 "release": 65.0,
             },
         }
-        def capture(notes, executable=None):
+        def capture(notes, executable=None, tap_marker=-1):
             called.append(notes)
             return result_data
         with patch.object(pipeline.xdc1_adapter, "analyze_notes",
@@ -144,7 +144,7 @@ class EtternaPipelineTests(unittest.TestCase):
                 data, data["charts"][1], rate=1.25,
             )
         self.assertEqual(called, [
-            [(0, 0, 400), (1, 200, -1)]
+            [(0, 0, 400), (1, 200, None)]
         ])
         self.assertEqual(result["rating"], 12.5)
         self.assertEqual(
@@ -162,8 +162,8 @@ class EtternaPipelineTests(unittest.TestCase):
             "#NOTES:dance-single::Hard:10:0,0,0,0,0:\n"
             "2000\n0100\n3000\n0000;\n",
         )
-        def simple_result(notes, executable=None):
-            self.assertEqual(notes, [(0, 0, -1), (1, 500, -1)])
+        def simple_result(notes, executable=None, tap_marker=-1):
+            self.assertEqual(notes, [(0, 0, None), (1, 500, None)])
             return {
                 "grid": [0.0, 500.0, 1000.0],
                 "strain_rested": [0.0, 1.0, 0.0],
@@ -212,12 +212,12 @@ class EtternaPipelineTests(unittest.TestCase):
             "0200\n0001\n0300\n0010;\n",
         )
         cases = [
-            ("standard", True, [(1, 0, 1000), (3, 500, -1),
-                                (2, 1500, -1)]),
-            ("wasd", True, [(2, 0, 1000), (3, 500, -1),
-                            (1, 1500, -1)]),
-            ("wasd", False, [(2, 0, -1), (3, 500, -1),
-                             (1, 1500, -1)]),
+            ("standard", True, [(1, 0, 1000), (3, 500, None),
+                                (2, 1500, None)]),
+            ("wasd", True, [(2, 0, 1000), (3, 500, None),
+                            (1, 1500, None)]),
+            ("wasd", False, [(2, 0, None), (3, 500, None),
+                             (1, 1500, None)]),
         ]
         # The engine sees only a remapping; all chart timing, LN duration and
         # 4K note heads must otherwise remain unchanged.
@@ -441,6 +441,41 @@ class EtternaPipelineTests(unittest.TestCase):
                         self.assertEqual(result["skillsets_raw"], expected["skillsets_raw"])
                         self.assertTrue((result["times"] == expected["times"]).all())
                         self.assertTrue((result["strain"] == expected["strain"]).all())
+
+    def test_native_warp_coincident_heads_and_shortened_ln_match_reference(self):
+        # The shorter nested warp stops hiding rows before elapsed time
+        # resumes; multiple judgeable rows can therefore share a time.
+        warped = self.write("coincident.ssc",
+            "#VERSION:0.83;\n#BPMS:0=120;\n#WARPS:4=8,6=2;\n"
+            "#NOTEDATA:;\n#STEPSTYPE:dance-single;\n#DIFFICULTY:Hard;\n"
+            "#METER:10;\n#NOTES:\n2000\n0100\n0010\n0001,\n"
+            "0000\n0000\n0000\n0000,\n"
+            "3100\n0100\n0010\n0000,\n"
+            "1000\n0001\n0100\n0010;\n")
+        reference = self.write("coincident_reference.sm",
+            "#BPMS:0=120;\n#NOTES:dance-single::Hard:10:0,0,0,0,0:\n"
+            "2000\n0100\n0010\n0001,\n"
+            "1110\n0001\n0100\n0010;\n")
+        # A release and new head share beat 4 in the compressed chart.
+        # Represent that in the reference directly, rather than encode
+        # two symbols in one SM column at the same row.
+        expected = [(0, 0, 2000), (1, 500, None), (2, 1000, None),
+                    (3, 1500, None), (0, 2000, None), (1, 2000, None),
+                    (2, 2000, None), (3, 2500, None), (1, 3000, None),
+                    (2, 3500, None)]
+        from xdc1_adapter import analyze_notes
+        for rate in (1, 1.25):
+            for ln in (True, False):
+                with self.subTest(rate=rate, ln=ln):
+                    rated = chart_loader.rate_normalized_notes(
+                        expected, rate=rate, include_long_notes=ln, tap_marker=None)
+                    baseline = analyze_notes(rated, tap_marker=None)
+                    actual = pipeline.analyze_etterna_chart(
+                        warped, warped["charts"][0], rate=rate, include_long_notes=ln)
+                    self.assertEqual(actual["rating"], baseline["rating"])
+                    self.assertEqual(actual["rating_rice"], baseline["rating_rice"])
+                    self.assertEqual(actual["details"]["grid"], baseline["grid"])
+                    self.assertEqual(actual["details"]["graph_points"], baseline["graph_points"])
 
     def test_empty_chart_is_rejected_before_native_analysis(self):
         with patch.object(pipeline.chart_loader, "normalize_chart_notes",

@@ -45,30 +45,51 @@ def resolve_xdc1_binary(executable=None):
     )
 
 
-def _prepare_input(notes):
-    """Validate and shift negative heads forward for the C++ engine.
+# Match the native XDC1 analyse() duplicate policy, after rate scaling.
+DUP_MS = 10
 
-    Return (stdin text, offset_ms). The graph time axis is unshifted
-    after XDC1 returns. No note is removed or truncated.
+
+def canonicalize_notes(notes, *, tap_marker=-1):
+    """Keep one press per column within the native 10-ms duplicate window.
+
+    Preserve chords, the earliest head and the latest genuine hold tail.
+    Work before shifting timestamps so negative song times are preserved.
     """
     normalized = []
     for entry in notes:
         if len(entry) != 3:
             raise ValueError("Every note must have (column, head_ms, tail_ms)")
         col, head, tail = entry
-        if any(type(x) is not int for x in (col, head, tail)):
+        if (type(col) is not int or type(head) is not int
+                or (tail != tap_marker and type(tail) is not int)):
             raise ValueError("XDC1 requires integer columns and milliseconds")
         if col not in (0, 1, 2, 3):
             raise ValueError(f"XDC1 supports only four columns, got {col}")
-        if tail != -1 and tail < head:
+        if tail != tap_marker and tail < head:
             raise ValueError("Long-note end precedes its head")
         normalized.append((col, head, tail))
+    merged = []
+    last = {}
+    for col, head, tail in sorted(normalized, key=lambda n: (n[1], n[0])):
+        index = last.get(col)
+        if index is not None and head - merged[index][1] <= DUP_MS:
+            old_col, old_head, old_tail = merged[index]
+            if tail != tap_marker and (old_tail == tap_marker or tail > old_tail):
+                merged[index] = (old_col, old_head, tail)
+            continue
+        last[col] = len(merged)
+        merged.append((col, head, tail))
+    return merged
+
+
+def _prepare_input(notes, *, tap_marker=-1):
+    """Validate, canonicalize and shift negative heads for the C++ engine."""
+    normalized = canonicalize_notes(notes, tap_marker=tap_marker)
     if len(normalized) < 2:
-        raise ValueError("At least two notes are required for XDC1")
-    normalized.sort(key=lambda n: (n[1], n[0]))
+        raise ValueError("At least two distinct playable notes are required for XDC1")
     offset = max(0, -normalized[0][1])
     rows = [
-        f"{col} {head + offset} {tail + offset if tail != -1 else -1}"
+        f"{col} {head + offset} {tail + offset if tail != tap_marker else -1}"
         for col, head, tail in normalized
     ]
     return "\n".join(rows) + "\n", offset
@@ -83,7 +104,7 @@ def _read_nonnegative_number(value, field):
     return number
 
 
-def analyze_notes(notes, *, executable=None, timeout=45):
+def analyze_notes(notes, *, executable=None, timeout=45, tap_marker=-1):
     """Calculate Dan, seven skillsets, and strain directly from XDC1.
 
     Input timestamps are already playback-rate adjusted. For SM/SSC,
@@ -94,7 +115,7 @@ def analyze_notes(notes, *, executable=None, timeout=45):
     engine outputs. XDC1's graph includes no stamina strain, matching
     upstream Daniel 2.x's graph presentation.
     """
-    payload, offset = _prepare_input(notes)
+    payload, offset = _prepare_input(notes, tap_marker=tap_marker)
     binary = resolve_xdc1_binary(executable)
     command = [str(binary), "--graph"]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
@@ -187,8 +208,9 @@ def analyze_chart(data, chart=None, *, rate=1.0, include_long_notes=True,
     """
     import chart_loader
 
-    notes = chart_loader.normalize_chart_notes(data, chart)
+    notes = chart_loader.normalize_chart_notes(data, chart, tap_marker=None)
     rated_notes = chart_loader.rate_normalized_notes(
-        notes, rate=rate, include_long_notes=include_long_notes
+        notes, rate=rate, include_long_notes=include_long_notes, tap_marker=None,
     )
-    return analyze_notes(rated_notes, executable=executable, timeout=timeout)
+    return analyze_notes(rated_notes, executable=executable, timeout=timeout,
+                         tap_marker=None)

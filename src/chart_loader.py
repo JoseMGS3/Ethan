@@ -1046,7 +1046,7 @@ def _stepmania_hold_events(note_data, *, orphan_tails=None):
     return sorted(notes, key=lambda n: (n[1], n[0]))
 
 
-def _normalize_stepmania_chart(data, chart):
+def _normalize_stepmania_chart(data, chart, *, tap_marker=-1):
     """Normalize one selected SM/SSC chart with its effective timing.
 
     Explicit SSC warps use Etterna-style elapsed time and judgeable rows.
@@ -1127,8 +1127,13 @@ def _normalize_stepmania_chart(data, chart):
         if warp_clock is not None and not warp_clock.is_judgable(head_beat):
             continue
         head_ms = beat_ms(head_beat)
-        tail_ms = beat_ms(tail_beat) if tail_beat >= 0 else -1
-        if tail_beat >= 0 and tail_ms == -1:
+        tail_ms = beat_ms(tail_beat) if tail_beat >= 0 else tap_marker
+        # A playable head with no elapsed holding time is a tap for XDC1.
+        # Do not fabricate a release or extend it beyond the warp.
+        if warp_clock is not None and tail_beat >= 0 and tail_ms == head_ms:
+            notes.append((column, head_ms, tap_marker))
+            continue
+        if tail_beat >= 0 and tap_marker == -1 and tail_ms == -1:
             # -1 is reserved for taps; do not silently lose an LN.
             raise ValueError(
                 "A hold tail falls at -1 ms (reserved tap marker)"
@@ -1141,8 +1146,11 @@ def _normalize_stepmania_chart(data, chart):
     return sorted(notes, key=lambda n: (n[1], n[0]))
 
 
-def normalize_chart_notes(data, chart=None):
+def normalize_chart_notes(data, chart=None, *, tap_marker=-1):
     """Return 4K notes as (column, start_ms, end_ms), -1 for taps.
+
+    The historical API uses -1 for taps. The XDC1 runtime requests
+    tap_marker=None to preserve real hold tails at -1 ms.
 
     Input is a dictionary returned by load_chart_file(). For SM/SSC
     pass the selected chart dictionary, not the entire list of charts.
@@ -1157,23 +1165,24 @@ def normalize_chart_notes(data, chart=None):
     if fmt == "osu":
         if data.get("keycount") != 4:
             raise ValueError("XDC1 only supports 4K charts")
-        notes = list(data["normalized_notes"])
+        notes = [(col, head, tap_marker if tail == -1 else tail)
+                 for col, head, tail in data["normalized_notes"]]
     elif fmt in ("sm", "ssc"):
-        notes = _normalize_stepmania_chart(data, chart)
+        notes = _normalize_stepmania_chart(data, chart, tap_marker=tap_marker)
     else:
         raise ValueError(f"Unsupported chart format: {fmt}")
 
     for column, head, tail in notes:
         if not 0 <= column < 4:
             raise ValueError(f"Invalid 4K column: {column}")
-        if tail != -1 and tail < head:
+        if tail != tap_marker and tail < head:
             raise ValueError(
                 f"Hold end is earlier than its start: {head}, {tail}"
             )
     return sorted(notes, key=lambda n: (n[1], n[0]))
 
 
-def rate_normalized_notes(notes, rate=1.0, include_long_notes=True):
+def rate_normalized_notes(notes, rate=1.0, include_long_notes=True, *, tap_marker=-1):
     """Apply Etterna's clock rate to normalized notes for future XDC1.
 
     XDC1 consumes integer milliseconds and treats tail=-1 as a tap.
@@ -1191,15 +1200,16 @@ def rate_normalized_notes(notes, rate=1.0, include_long_notes=True):
         new_head = math.floor(head / rate)
         new_tail = (
             math.floor(tail / rate)
-            if include_long_notes and tail != -1
-            else -1
+            if include_long_notes and tail != tap_marker
+            else tap_marker
         )
-        if include_long_notes and tail != -1 and new_tail == -1:
+        if (tap_marker == -1 and include_long_notes
+                and tail != tap_marker and new_tail == -1):
             raise ValueError(
                 "Long note tail became -1 ms after rate scaling; "
                 "shift negative timestamps before scaling"
             )
-        if new_tail != -1 and new_tail < new_head:
-            new_tail = -1
+        if new_tail != tap_marker and new_tail <= new_head:
+            new_tail = tap_marker
         result.append((column, new_head, new_tail))
     return sorted(result, key=lambda n: (n[1], n[0]))

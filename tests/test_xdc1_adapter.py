@@ -122,6 +122,27 @@ class XDC1AdapterTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     adapter.analyze_notes(notes, executable=self.binary)
 
+    def test_duplicate_window_preserves_chords_and_longest_real_tail(self):
+        notes = [(0, -100, None), (1, -100, None), (0, -99, -1),
+                 (0, -90, -20), (0, -89, None), (3, 100, None)]
+        expected = [(0, -100, -1), (1, -100, None), (0, -89, None),
+                    (3, 100, None)]
+        self.assertEqual(adapter.canonicalize_notes(notes, tap_marker=None), expected)
+        payload, offset = adapter._prepare_input(notes, tap_marker=None)
+        self.assertEqual(offset, 100)
+        self.assertEqual(payload.splitlines(),
+                         ["0 0 99", "1 0 -1", "0 11 -1", "3 200 -1"])
+        actual = adapter.analyze_notes(notes, executable=self.binary, tap_marker=None)
+        reference = adapter.analyze_notes(expected, executable=self.binary, tap_marker=None)
+        self.assertEqual(actual["rating_points"], reference["rating_points"])
+        self.assertEqual(actual["skillsets_points"], reference["skillsets_points"])
+        self.assertEqual(actual["grid"], reference["grid"])
+        self.assertEqual(actual["graph_points"], reference["graph_points"])
+
+    def test_chart_with_only_duplicate_presses_is_rejected_before_cli(self):
+        with self.assertRaisesRegex(ValueError, "distinct playable notes"):
+            adapter._prepare_input([(0, 0, -1), (0, 5, -1)])
+
     def test_nonexistent_binary_is_clear_error(self):
         with self.assertRaises(FileNotFoundError):
             adapter.analyze_notes(

@@ -166,15 +166,16 @@ def analyze_etterna_chart(data, selected_chart=None, *, rate=1.0,
 
     Return the data the existing GUI needs without changing Legacy.
     """
-    notes = chart_loader.normalize_chart_notes(data, selected_chart)
+    notes = chart_loader.normalize_chart_notes(data, selected_chart, tap_marker=None)
     if not notes:
         raise ValueError("Chart contains no playable notes")
     rated_notes = chart_loader.rate_normalized_notes(
-        notes, rate=rate, include_long_notes=include_long_notes,
+        notes, rate=rate, include_long_notes=include_long_notes, tap_marker=None,
     )
     rated_notes = remap_xdc1_columns(rated_notes, column_layout)
+    rated_notes = xdc1_adapter.canonicalize_notes(rated_notes, tap_marker=None)
     result = xdc1_adapter.analyze_notes(
-        rated_notes, executable=executable,
+        rated_notes, executable=executable, tap_marker=None,
     )
     times = np.asarray(result["grid"], dtype=float)
     strain = np.asarray(result["strain_rested"], dtype=float)

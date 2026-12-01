@@ -561,6 +561,55 @@ class NormalizedChartTests(unittest.TestCase):
                 [(0, -3, -2)], rate=2.0
             )
 
+    def test_warp_hold_and_roll_crossing_and_end_inside(self):
+        data = self.write("crossing.ssc",
+            "#VERSION:0.83;\n#BPMS:0=120;\n#WARPS:4=4;\n"
+            "#NOTEDATA:;\n#STEPSTYPE:dance-single;\n#DIFFICULTY:Hard;\n"
+            "#METER:10;\n#NOTES:\n2000\n0400\n0020\n0001,\n"
+            "0002\n0030\n0003\n0000,\n"
+            "3000\n0300\n0010\n0001;\n")
+        expected = [(0, 0, 2000), (1, 500, 2500), (2, 1000, 2000),
+                    (3, 1500, -1), (2, 3000, -1), (3, 3500, -1)]
+        self.assertEqual(loader.normalize_chart_notes(data, data["charts"][0]), expected)
+        self.assertEqual(loader.rate_normalized_notes(expected, rate=1.25),
+            [(0, 0, 1600), (1, 400, 2000), (2, 800, 1600),
+             (3, 1200, -1), (2, 2400, -1), (3, 2800, -1)])
+
+    def test_warp_hold_head_inside_is_discarded_even_if_tail_is_playable(self):
+        data = self.write("head_inside.ssc",
+            "#VERSION:0.83;\n#BPMS:0=120;\n#WARPS:4=4;\n"
+            "#NOTEDATA:;\n#STEPSTYPE:dance-single;\n#DIFFICULTY:Hard;\n"
+            "#METER:10;\n#NOTES:\n1000\n0100\n0010\n0001,\n"
+            "2000\n0400\n0000\n0000,\n"
+            "3300\n0001\n0010\n0100;\n")
+        self.assertEqual(loader.normalize_chart_notes(data, data["charts"][0]),
+            [(0, 0, -1), (1, 500, -1), (2, 1000, -1), (3, 1500, -1),
+             (3, 2500, -1), (2, 3000, -1), (1, 3500, -1)])
+
+    def test_warp_zero_duration_hold_becomes_tap_and_stop_survives(self):
+        data = self.write("zero.ssc",
+            "#VERSION:0.83;\n#BPMS:0=120;\n#WARPS:4=4;\n"
+            "#STOPS:4=.25;\n#DELAYS:6=.25;\n"
+            "#NOTEDATA:;\n#STEPSTYPE:dance-single;\n#DIFFICULTY:Hard;\n"
+            "#METER:10;\n#NOTES:\n1000\n0100\n0010\n0001,\n"
+            "2000\n3000\n0400\n0300,\n"
+            "0010\n0001\n0100\n1000;\n")
+        self.assertEqual(loader.normalize_chart_notes(data, data["charts"][0]),
+            [(0, 0, -1), (1, 500, -1), (2, 1000, -1), (3, 1500, -1),
+             (0, 2000, 2250), (1, 2500, -1), (2, 2500, -1),
+             (3, 3000, -1), (1, 3500, -1), (0, 4000, -1)])
+
+    def test_runtime_marker_preserves_real_negative_one_tail(self):
+        data = self.sm("2000\n0000\n3000\n0100", timing="#OFFSET:1.001;\n")
+        notes = loader.normalize_chart_notes(data, data["charts"][0], tap_marker=None)
+        self.assertEqual(notes, [(0, -1001, -1), (1, 499, None)])
+        self.assertEqual(loader.rate_normalized_notes(notes, rate=1, tap_marker=None),
+                         notes)
+        self.assertEqual(loader.rate_normalized_notes(
+            [(0, -3, -2)], rate=2, tap_marker=None), [(0, -2, -1)])
+        self.assertEqual(loader.rate_normalized_notes(
+            [(0, 0, 1)], rate=2, tap_marker=None), [(0, 0, None)])
+
     def test_invalid_rates_rejected(self):
         for rate in (0.0, -1.0, float("nan"), float("inf")):
             with self.subTest(rate=rate):
