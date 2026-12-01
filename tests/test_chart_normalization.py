@@ -249,6 +249,37 @@ class NormalizedChartTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Select"):
             loader.normalize_chart_notes(data)
 
+    def test_warp_reference_sm_has_exact_compressed_timing(self):
+        data = loader.load_chart_file(
+            ROOT / "tests" / "fixtures" / "warp_reference.sm"
+        )
+        chart = data["charts"][0]
+        expected = [
+            (0, 0, -1), (1, 500, -1), (2, 1000, -1), (3, 1500, -1),
+            (0, 2000, 3000), (1, 2500, -1), (3, 3000, -1),
+            (2, 3500, -1),
+        ]
+        self.assertEqual(loader.normalize_chart_notes(data, chart), expected)
+        legacy, ignored = loader.convert_stepmania_chart(data, chart)
+        self.assertEqual(legacy, [(col, float(head)) for col, head, _ in expected])
+        self.assertEqual(ignored, {})
+        self.assertEqual(loader.rate_normalized_notes(expected, rate=1.25), [
+            (0, 0, -1), (1, 400, -1), (2, 800, -1), (3, 1200, -1),
+            (0, 1600, 2400), (1, 2000, -1), (3, 2400, -1),
+            (2, 2800, -1),
+        ])
+
+    def test_explicit_warp_fixture_is_detected_and_rejected_until_w2(self):
+        data = loader.load_chart_file(
+            ROOT / "tests" / "fixtures" / "warp_explicit.ssc"
+        )
+        chart = data["charts"][0]
+        self.assertEqual(chart["warps"], [(4.0, 4.0)])
+        with self.assertRaisesRegex(NotImplementedError, "WARPS"):
+            loader.convert_stepmania_chart(data, chart)
+        with self.assertRaisesRegex(NotImplementedError, "WARPS"):
+            loader.normalize_chart_notes(data, chart)
+
     def test_sm_warps_are_rejected_without_approximation(self):
         data = self.sm("1000\n0000\n0000\n0000",
                        timing="#WARPS:1=2;\n")

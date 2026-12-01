@@ -1,0 +1,28 @@
+#VERSION:0.83;
+#TITLE:Warp reference - explicit;
+#ARTIST:Ethan synthetic test;
+#OFFSET:0;
+#BPMS:0=120;
+#WARPS:4=4;
+#NOTEDATA:;
+#STEPSTYPE:dance-single;
+#DESCRIPTION:Warp reference;
+#DIFFICULTY:Hard;
+#METER:10;
+#RADARVALUES:0,0,0,0,0;
+#NOTES:
+1000
+0100
+0010
+0001
+,
+1100
+0110
+0011
+1001
+,
+2000
+0100
+3001
+0010
+;
