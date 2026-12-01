@@ -3091,7 +3091,7 @@ def open_settings(event=None):
     engine_var.trace_add("write", lambda *_: _update_engine_title())
     _update_engine_title()
 
-    for option_index, engine_key in enumerate(("Legacy", "XDC1")):
+    for option_index, engine_key in enumerate(("XDC1", "Legacy")):
         engine_radio = tk.Radiobutton(
             engine_body, text=tr("engine_" + engine_key.lower()),
             value=engine_key, variable=engine_var,
@@ -3104,12 +3104,6 @@ def open_settings(event=None):
             row=option_index, column=0, sticky="ew", pady=(6, 0),
         )
 
-    engine_hint = tk.Label(
-        engine_body, text=tr("engine_settings_hint"),
-        bg="#141414", fg="#999999", font=small_font,
-        justify="left", anchor="w", wraplength=510,
-    )
-    engine_hint.grid(row=2, column=0, sticky="ew", pady=(9, 0))
     engine_body.grid_columnconfigure(0, weight=1)
 
     # Debug is independent of the selected engine and remains visible
@@ -3664,7 +3658,6 @@ def open_settings(event=None):
         path_hint,
         global_hotkeys_hint,
         keybind_hint,
-        engine_hint,
         debug_hint,
         config_path_label,
     )
@@ -3799,10 +3792,6 @@ def open_settings(event=None):
             label.configure(
                 wraplength=wrap
             )
-
-        for description in engine_body.winfo_children():
-            if isinstance(description, tk.Label):
-                description.configure(wraplength=max(260, wrap - 45))
 
 
         # Ajustar márgenes exteriores de manera proporcional.
