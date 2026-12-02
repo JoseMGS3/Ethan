@@ -115,7 +115,7 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         env["connection_phase"] = "connecting"
         publish(("current",), detail)
         env["update_dan_text"].assert_not_called()
-        self.assertIn("_last_dan_numeric = error_detail", self.source)
+        self.assertIn('_last_dan_label, _last_dan_numeric, _last_sr = "Invalid Beatmap", detail, None', self.source)
         self.assertIn("_draw_calculation_error(dan_numeric)", self.source)
         self.assertIn("messagebox.showerror(title, full_text, parent=root)", self.source)
 

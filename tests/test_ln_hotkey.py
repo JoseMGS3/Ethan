@@ -78,6 +78,7 @@ class LongNoteHotkeyTests(unittest.TestCase):
             "APP_CONFIG": config,
             "lock": threading.RLock(),
             "_ln_toggle_revision": 0,
+            "_selection_revision": 0,
             "last_state": ("cached",),
             "_last_sr": 14.2,
             "_last_dan_label": "Mid-Delta",

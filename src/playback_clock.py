@@ -50,12 +50,10 @@ def aligned_cursor_ms(sample, chart_rate):
     except ValueError:
         return None
 
-def read_gameplay_sample(path, previous_mtime):
-    """Accept complete snapshots only; retry a partial write next poll.
-
-    Return (mtime_ns, (music_ms, rate, playing)), or None. Never consume
-    an mtime until all required fields have been parsed successfully.
-    """
+def read_bridge_snapshot(path, previous_mtime, required):
+    """Read a stable, complete key=value snapshot, without consuming bad writes."""
+    if path is None:
+        return None
     try:
         before = path.stat()
         if before.st_mtime_ns == previous_mtime:
@@ -66,17 +64,88 @@ def read_gameplay_sample(path, previous_mtime):
             return None
         if not text.endswith("\n"):
             return None
-        fields = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
-        music = float(fields["music_seconds"]) * 1000.0
-        rate = float(fields["rate"])
-        playing = fields["playing"]
-        if not math.isfinite(music) or not math.isfinite(rate) or rate <= 0:
+        fields = {}
+        for line in text.splitlines():
+            if "=" not in line:
+                return None
+            key, value = line.split("=", 1)
+            if key in fields:
+                return None
+            fields[key] = value
+        if not set(required).issubset(fields):
             return None
-        if playing not in ("0", "1"):
-            return None
-    except (OSError, UnicodeError, ValueError, KeyError):
+    except (OSError, UnicodeError):
         return None
-    return after.st_mtime_ns, (music, rate, playing == "1")
+    return after.st_mtime_ns, fields
+
+
+def _finite_field(fields, name, scale=1.0):
+    value = float(fields[name]) * scale
+    if not math.isfinite(value):
+        raise ValueError("Nonfinite bridge field")
+    return value
+
+
+def read_gameplay_sample(path, previous_mtime):
+    result = read_bridge_snapshot(path, previous_mtime,
+                                  ("music_seconds", "rate", "playing"))
+    if result is None:
+        return None
+    stamp, fields = result
+    try:
+        music = _finite_field(fields, "music_seconds", 1000.0)
+        rate = _finite_field(fields, "rate")
+        playing = fields["playing"]
+        if rate <= 0 or playing not in ("0", "1"):
+            return None
+    except (ValueError, KeyError):
+        return None
+    return stamp, (music, rate, playing == "1")
+
+
+def read_menu_sample(path, previous_mtime):
+    result = read_bridge_snapshot(path, previous_mtime,
+                                  ("music_seconds", "sample_start", "rate"))
+    if result is None:
+        return None
+    stamp, fields = result
+    try:
+        music = _finite_field(fields, "music_seconds", 1000.0)
+        start = _finite_field(fields, "sample_start", 1000.0)
+        rate = _finite_field(fields, "rate")
+        if rate <= 0:
+            return None
+    except (ValueError, KeyError):
+        return None
+    return stamp, (music, start, rate)
+
+
+def read_selection_sample(path):
+    result = read_bridge_snapshot(path, None,
+                                  ("step_file", "difficulty", "meter", "rate"))
+    if result is None:
+        return None
+    _, fields = result
+    # The bundled v4 actor always emits these fields, ending in msd_technical.
+    # Older actors retain their existing reduced metadata compatibility.
+    if fields.get("bridge_version") == "4":
+        required = ("description", "stepstype", "msd_overall", "msd_stream",
+                    "msd_jumpstream", "msd_handstream", "msd_stamina",
+                    "msd_jackspeed", "msd_chordjack", "msd_technical")
+        if not all(name in fields for name in required):
+            return None
+    try:
+        if _finite_field(fields, "rate") <= 0:
+            return None
+    except (ValueError, KeyError):
+        return None
+    return fields
+
+
+def clock_reference_time(now, snapshot):
+    """A sample captured after the UI tick began is not from the future."""
+    return max(now, snapshot.get("menu_received", 0.0),
+               snapshot.get("gameplay_received", 0.0))
 
 
 class GameplayCursorClock:

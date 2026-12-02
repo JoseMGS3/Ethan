@@ -227,6 +227,7 @@ gameplay_is_moving = False
 last_state = None
 # Unique generation prevents old XDC1 results from reappearing after two LN toggles.
 _ln_toggle_revision = 0
+_selection_revision = 0
 _local_ln_keycode = None
 current_song_time_ms = 0
 
@@ -297,7 +298,7 @@ def _set_etterna_root(path_value):
     global BRIDGE_FILE
     global GAMEPLAY_FILE
     global MENU_FILE
-    global bridge_config_revision
+    global bridge_config_revision, _selection_revision
     global connection_phase
     global last_state
     global current_map
@@ -311,50 +312,33 @@ def _set_etterna_root(path_value):
     global menu_receive_time
 
     raw = str(path_value or "").strip()
-
-    if raw:
-        root_path = Path(raw).expanduser()
-
-        ETTERNA_ROOT = root_path
+    root_path = Path(raw).expanduser() if raw else None
+    if root_path is not None:
         save_dir = etterna_paths.directory(root_path, "Save")
-        BRIDGE_FILE = save_dir / "DanielBridge.txt"
-        GAMEPLAY_FILE = save_dir / "DanielGameplay.txt"
-        MENU_FILE = save_dir / "DanielMenu.txt"
-
-        valid, _ = (
-            config_manager
-            .validate_etterna_root(
-                root_path,
-                current_language
-            )
-        )
-
-        connection_phase = (
-            "connecting"
-            if valid
-            else "needs_config"
-        )
-
+        valid, _ = config_manager.validate_etterna_root(root_path, current_language)
+        phase = "connecting" if valid else "needs_config"
     else:
-        ETTERNA_ROOT = None
-        BRIDGE_FILE = None
-        GAMEPLAY_FILE = None
-        MENU_FILE = None
-        connection_phase = "needs_config"
+        save_dir = None
+        phase = "needs_config"
 
-    bridge_config_revision += 1
-    last_state = None
-
-    # No conservar datos del juego anterior al cambiar ruta.
-    current_map = None
-    current_native_msd = None
-    current_strain_data = None
-    _published_graph_state = None
-    current_msd_data = None
-    _last_sr = None
-    gameplay_active = False
-    gameplay_receive_time = 0.0
-    menu_receive_time = 0.0
+    with lock:
+        ETTERNA_ROOT = root_path
+        BRIDGE_FILE = save_dir / "DanielBridge.txt" if save_dir is not None else None
+        GAMEPLAY_FILE = save_dir / "DanielGameplay.txt" if save_dir is not None else None
+        MENU_FILE = save_dir / "DanielMenu.txt" if save_dir is not None else None
+        connection_phase = phase
+        bridge_config_revision += 1
+        _selection_revision += 1
+        last_state = None
+        current_map = None
+        current_native_msd = None
+        current_strain_data = None
+        _published_graph_state = None
+        current_msd_data = None
+        _last_sr = None
+        gameplay_active = False
+        gameplay_receive_time = 0.0
+        menu_receive_time = 0.0
 
 
 _set_etterna_root(
@@ -3370,7 +3354,7 @@ def open_settings(event=None):
         global current_global_hotkeys
         global current_language
         global _last_dan_label, _last_dan_numeric
-        global _settings_window, last_state, _last_sr
+        global _settings_window, last_state, _last_sr, _selection_revision
         global current_msd_data, current_strain_data
 
         proposed_language = (
@@ -3498,9 +3482,10 @@ def open_settings(event=None):
         except OSError as exc:
             messagebox.showwarning(tr("debug_mode"), str(exc), parent=win)
         if calculation_changed:
-            last_state = None
-            _last_sr = None
             with lock:
+                _selection_revision += 1
+                last_state = None
+                _last_sr = None
                 current_msd_data = None
                 current_strain_data = None
             graph.hide()
@@ -4104,157 +4089,58 @@ def read_menu_bridge():
 
 
 def etterna_menu_loop():
-
-    global menu_music_ms
-    global menu_sample_start_ms
-    global menu_receive_time
-    global menu_rate
+    global menu_music_ms, menu_sample_start_ms, menu_receive_time, menu_rate
 
     last_mtime = None
     last_source = None
-
     while True:
-
-        menu_file = MENU_FILE
-
-        if (
-            menu_file is None
-            or not menu_file.exists()
-        ):
-            last_mtime = None
-            last_source = None
-            time.sleep(0.05)
-            continue
-
-        source = str(
-            menu_file
-        )
-
-        if source != last_source:
-            last_source = source
-            last_mtime = None
-
-        try:
-            mtime = (
-                menu_file
-                .stat()
-                .st_mtime_ns
-            )
-
-        except OSError:
-            time.sleep(0.05)
-            continue
-
-        if mtime == last_mtime:
-            time.sleep(0.03)
-            continue
-
-        last_mtime = mtime
-
-        state = _read_bridge_file(
-            menu_file
-        )
-
-        if not state:
-            time.sleep(0.03)
-            continue
-
-        try:
-            music_ms = (
-                float(
-                    state.get(
-                        "music_seconds",
-                        "0"
-                    )
-                )
-                * 1000.0
-            )
-
-        except (ValueError, TypeError):
-            music_ms = 0.0
-        if not np.isfinite(music_ms):
-            music_ms = 0.0
-
-        try:
-            sample_start_ms = (
-                float(
-                    state.get(
-                        "sample_start",
-                        "0"
-                    )
-                )
-                * 1000.0
-            )
-
-        except (ValueError, TypeError):
-            sample_start_ms = 0.0
-        if not np.isfinite(sample_start_ms):
-            sample_start_ms = 0.0
-
-        rate = etterna_xdc1_pipeline.normalize_bridge_rate(
-            state.get("rate", "1"),
-        )
-
         with lock:
-
-            menu_music_ms = music_ms
-
-            menu_sample_start_ms = (
-                sample_start_ms
-            )
-
-            menu_rate = rate
-
-            menu_receive_time = (
-                time.monotonic()
-            )
-
+            menu_file, revision = MENU_FILE, bridge_config_revision
+        source = (menu_file, revision)
+        if source != last_source:
+            last_source, last_mtime = source, None
+        if menu_file is None or not menu_file.exists():
+            last_mtime = None
+            time.sleep(0.05)
+            continue
+        sample = playback_clock.read_menu_sample(menu_file, last_mtime)
+        if sample is not None:
+            stamp, (music_ms, start_ms, rate) = sample
+            with lock:
+                if revision == bridge_config_revision and menu_file == MENU_FILE:
+                    last_mtime = stamp
+                    menu_music_ms = music_ms
+                    menu_sample_start_ms = start_ms
+                    menu_rate = rate
+                    menu_receive_time = time.monotonic()
         time.sleep(0.03)
 
 
 def etterna_gameplay_loop():
-
-    global gameplay_music_ms
-    global gameplay_receive_time
-    global gameplay_rate
-    global gameplay_active
+    global gameplay_music_ms, gameplay_receive_time, gameplay_rate, gameplay_active
 
     last_mtime = None
     last_source = None
-
     while True:
-
-        gameplay_file = GAMEPLAY_FILE
-
-        if (
-            gameplay_file is None
-            or not gameplay_file.exists()
-        ):
+        with lock:
+            gameplay_file, revision = GAMEPLAY_FILE, bridge_config_revision
+        source = (gameplay_file, revision)
+        if source != last_source:
+            last_source, last_mtime = source, None
+        if gameplay_file is None or not gameplay_file.exists():
             last_mtime = None
-            last_source = None
             time.sleep(0.05)
             continue
-
-        source = str(
-            gameplay_file
-        )
-
-        if source != last_source:
-            last_source = source
-            last_mtime = None
-
         sample = playback_clock.read_gameplay_sample(gameplay_file, last_mtime)
-        if sample is None:
-            time.sleep(0.015)
-            continue
-        last_mtime, (music_ms, rate, playing) = sample
-
-        with lock:
-            gameplay_music_ms = music_ms
-            gameplay_rate = rate
-            gameplay_active = playing
-            gameplay_receive_time = time.monotonic()
-
+        if sample is not None:
+            stamp, (music_ms, rate, playing) = sample
+            with lock:
+                if revision == bridge_config_revision and gameplay_file == GAMEPLAY_FILE:
+                    last_mtime = stamp
+                    gameplay_music_ms = music_ms
+                    gameplay_rate = rate
+                    gameplay_active = playing
+                    gameplay_receive_time = time.monotonic()
         time.sleep(0.015)
 
 
@@ -4361,353 +4247,89 @@ def get_native_msd_from_state(state):
     return result
 
 
+def _apply_bridge_selection(revision, phase, step_file=None, state=None, native_msd=None):
+    """Accept selection changes only on Tk's thread and for the active root."""
+    global connection_phase, last_state, _selection_revision
+    global current_map, current_difficulty, current_meter, current_description
+    global current_stepstype, current_rate, current_native_msd
+    global current_strain_data, current_msd_data, _published_graph_state
+    global _last_sr, _last_dan_label, _last_dan_numeric
+
+    with lock:
+        if revision != bridge_config_revision:
+            return
+        if phase != "ready" and connection_phase == phase and current_map is None:
+            return
+        connection_phase = phase
+        _selection_revision += 1
+        last_state = None
+        current_strain_data = None
+        current_msd_data = None
+        _published_graph_state = None
+        _last_sr = None
+        _last_dan_label, _last_dan_numeric = ".", ""
+        current_map = str(step_file) if phase == "ready" else None
+        current_native_msd = native_msd if phase == "ready" else None
+        if phase == "ready":
+            current_difficulty = state.get("difficulty", "")
+            current_meter = state.get("meter", "")
+            current_description = state.get("description", "")
+            current_stepstype = state.get("stepstype", "")
+            current_rate = etterna_xdc1_pipeline.normalize_bridge_rate(state["rate"])
+
+    _clear_normal_ui()
+    if phase == "ready":
+        _clear_connection_screen()
+        update_dan_text(".", "")
+    else:
+        _draw_connection_screen()
+
+
 def etterna_bridge_loop():
-
-    global current_map
-    global current_difficulty
-    global current_meter
-    global current_description
-    global current_stepstype
-    global current_rate
-    global current_native_msd
-
-    global connection_phase
-    global last_state
-
-
     previous_bridge_state = None
-
-
-    print(
-        "[Etterna] Waiting for bridge..."
-    )
-
+    previous_source = None
+    print("[Etterna] Waiting for bridge...")
 
     while True:
-
-        state = read_etterna_bridge()
-
-
-        if not state:
-
-            valid_root = False
-
-            if ETTERNA_ROOT is not None:
-
-                valid_root, _ = (
-                    config_manager
-                    .validate_etterna_root(
-                        ETTERNA_ROOT
-                    )
-                )
-
-            new_phase = (
-                "connecting"
-                if valid_root
-                else "needs_config"
-            )
-
-            phase_changed = (
-                connection_phase
-                != new_phase
-            )
-
-            connection_phase = (
-                new_phase
-            )
-
-            with lock:
-                current_native_msd = None
-
-            if phase_changed:
-                root.after(
-                    0,
-                    _clear_normal_ui
-                )
-
-                root.after(
-                    0,
-                    _draw_connection_screen
-                )
-
-            time.sleep(0.2)
-
-            continue
-
-
-        key = (
-
-            bridge_config_revision,
-
-            state.get(
-                "step_file",
-                ""
-            ),
-
-            state.get(
-                "difficulty",
-                ""
-            ),
-
-            state.get(
-                "meter",
-                ""
-            ),
-
-            state.get(
-                "description",
-                ""
-            ),
-
-            state.get(
-                "stepstype",
-                ""
-            ),
-
-            state.get(
-                "rate",
-                ""
-            ),
-
-            state.get(
-                "msd_overall",
-                ""
-            ),
-
-            state.get(
-                "msd_stream",
-                ""
-            ),
-
-            state.get(
-                "msd_jumpstream",
-                ""
-            ),
-
-            state.get(
-                "msd_handstream",
-                ""
-            ),
-
-            state.get(
-                "msd_stamina",
-                ""
-            ),
-
-            state.get(
-                "msd_jackspeed",
-                ""
-            ),
-
-            state.get(
-                "msd_chordjack",
-                ""
-            ),
-
-            state.get(
-                "msd_technical",
-                ""
-            ),
-
-        )
-
-
-        if key == previous_bridge_state:
-
-            time.sleep(0.1)
-
-            continue
-
-
-        previous_bridge_state = key
-
-
-        step_file_raw = state.get(
-            "step_file",
-            ""
-        )
-
-
-        step_file = resolve_step_file(
-            step_file_raw
-        )
-
-
-        if (
-            step_file is None
-            or not step_file.exists()
-        ):
-
-            print()
-            print(
-                "[Etterna] Step file not found:"
-            )
-
-            print(
-                step_file_raw
-            )
-
-            print(
-                "Resolved as:"
-            )
-
-            print(
-                step_file
-            )
-
-
-            current_map = None
-
-            with lock:
-                current_native_msd = None
-
-            connection_phase = (
-                "waiting_map"
-            )
-
-
-            root.after(
-                0,
-                _draw_connection_screen
-            )
-
-
-            time.sleep(0.1)
-
-            continue
-
-
-        extension = (
-            step_file
-            .suffix
-            .lower()
-        )
-
-
-        if extension not in (
-            ".sm",
-            ".ssc",
-            ".osu"
-        ):
-
-            print()
-            print(
-                "[Etterna] Unsupported format:",
-                extension
-            )
-
-            current_map = None
-
-            with lock:
-                current_native_msd = None
-
-            connection_phase = (
-                "waiting_map"
-            )
-
-            root.after(
-                0,
-                _draw_connection_screen
-            )
-
-            time.sleep(0.1)
-
-            continue
-
-
-        rate = etterna_xdc1_pipeline.normalize_bridge_rate(
-            state.get("rate", "1"),
-        )
-
-
-        native_msd = get_native_msd_from_state(
-            state
-        )
-
-
         with lock:
+            bridge_file, root_path = BRIDGE_FILE, ETTERNA_ROOT
+            revision = bridge_config_revision
 
-            current_map = str(
-                step_file
-            )
+        source = (bridge_file, revision)
+        if source != previous_source:
+            previous_source, previous_bridge_state = source, None
 
-            current_difficulty = (
-                state.get(
-                    "difficulty",
-                    ""
-                )
-            )
+        state = playback_clock.read_selection_sample(bridge_file)
+        if state is None:
+            # An incomplete write isn't a disconnect. Only actual absence
+            # invalidates the last accepted selection.
+            if bridge_file is None or not bridge_file.exists():
+                if previous_bridge_state is not None:
+                    previous_bridge_state = None
+                valid = root_path is not None and config_manager.validate_etterna_root(root_path)[0]
+                phase = "connecting" if valid else "needs_config"
+                root.after(0, lambda rev=revision, p=phase: _apply_bridge_selection(rev, p))
+            time.sleep(0.2)
+            continue
 
-            current_meter = (
-                state.get(
-                    "meter",
-                    ""
-                )
-            )
-
-            current_description = (
-                state.get(
-                    "description",
-                    ""
-                )
-            )
-            current_stepstype = state.get("stepstype", "")
-            current_rate = rate
-
-            current_native_msd = native_msd
-
-
-        # Forzar nuevo cálculo.
-        last_state = None
-
-
-        if connection_phase != "ready":
-
-            connection_phase = "ready"
-
-            root.after(
-                0,
-                _clear_connection_screen
-            )
-
-
-        print()
-        print(
-            "[Etterna] Chart changed"
-        )
-
-        print(
-            "File:",
-            step_file
-        )
-
-        print(
-            "Format:",
-            extension
-        )
-
-        print(
-            "Difficulty:",
-            current_difficulty
-        )
-
-        print(
-            "Meter:",
-            current_meter
-        )
-
-        print(
-            "Description:",
-            current_description
-        )
-
-        print(
-            "Rate:",
-            current_rate
-        )
-
-
+        key = tuple(state.get(field, "") for field in (
+            "step_file", "difficulty", "meter", "description", "stepstype", "rate",
+            "msd_overall", "msd_stream", "msd_jumpstream", "msd_handstream",
+            "msd_stamina", "msd_jackspeed", "msd_chordjack", "msd_technical",
+        ))
+        # Resolve using the same root snapshot as the bridge read.
+        step_file = etterna_paths.resolve(root_path, state.get("step_file", ""))
+        usable = (step_file is not None and step_file.is_file()
+                  and step_file.suffix.lower() in (".sm", ".ssc", ".osu"))
+        signature = (key, usable)
+        if signature != previous_bridge_state:
+            previous_bridge_state = signature
+            phase = "ready" if usable else "waiting_map"
+            native = get_native_msd_from_state(state) if usable else None
+            root.after(0, lambda rev=revision, p=phase, f=step_file, st=state, n=native:
+                       _apply_bridge_selection(rev, p, f, st, n))
         time.sleep(0.1)
+
 
 def _show_graph_if_full():
     """Ignore queued show requests after switching out of Full."""
@@ -4740,9 +4362,9 @@ def _update_etterna_cursor(now):
     if state != _calculation_snapshot():
         _gameplay_cursor_clock.reset()
         return
-    sample = playback_clock.select_bridge_clock(
-        now=now, **_bridge_clock_snapshot(),
-    )
+    clocks = _bridge_clock_snapshot()
+    now = playback_clock.clock_reference_time(now, clocks)
+    sample = playback_clock.select_bridge_clock(now=now, **clocks)
     position = _gameplay_cursor_clock.update(sample, state[5], now, state)
     if position is not None and state == _calculation_snapshot():
         graph.update_position(position, "NM")
@@ -4753,6 +4375,7 @@ def _bridge_diagnostics(chart_rate, now=None):
     if now is None:
         now = time.monotonic()
     health = _bridge_clock_snapshot()
+    now = playback_clock.clock_reference_time(now, health)
     with lock:
         values = current_strain_data
         first = (
@@ -4777,29 +4400,40 @@ def _calculation_snapshot():
             current_map, current_difficulty, current_meter,
             current_description, current_stepstype, current_rate,
             APP_CONFIG.get("difficulty_engine", "XDC1"),
+            _selection_revision,
             APP_CONFIG.get("include_long_notes", True),
             _ln_toggle_revision,
         )
 
 
-def _publish_calculation(state, times, strain, label, numeric):
-    """Only draw data for the currently selected chart and engine."""
-    global _published_graph_state
+def _publish_calculation(state, times, strain, label, numeric, msd=None, rating=None):
+    """Publish the entire result on Tk's thread after checking its generation."""
+    global _published_graph_state, current_strain_data, current_msd_data
+    global _last_dan_label, _last_dan_numeric, _last_sr, last_state
     if connection_phase != "ready" or state != _calculation_snapshot():
         return
+    current_strain_data = (times, strain)
+    current_msd_data = msd
+    _last_dan_label, _last_dan_numeric, _last_sr = label, numeric, rating
     graph.set_data(times, strain)
     graph.set_color(current_bar_color)
     _published_graph_state = state
+    last_state = state
     if current_mode == MODE_FULL:
         _show_graph_if_full()
     update_dan_text(label, numeric)
 
 
 def _publish_calculation_error(state, detail):
-    global _published_graph_state
+    global _published_graph_state, current_strain_data, current_msd_data
+    global _last_dan_label, _last_dan_numeric, _last_sr, last_state
     if connection_phase != "ready" or state != _calculation_snapshot():
         return
     _published_graph_state = None
+    current_strain_data = None
+    current_msd_data = None
+    _last_dan_label, _last_dan_numeric, _last_sr = "Invalid Beatmap", detail, None
+    last_state = state
     update_dan_text("Invalid Beatmap", detail)
 
 
@@ -4863,7 +4497,7 @@ def calculation_loop():
 
         (
             mp, difficulty, meter, description, stepstype, rate,
-            difficulty_engine, include_long_notes,
+            difficulty_engine, _selection_generation, include_long_notes,
             _ln_revision,
         ) = state
 
@@ -5061,12 +4695,6 @@ def calculation_loop():
             )
 
 
-            current_strain_data = (
-                t_arr,
-                d_arr
-            )
-
-
             # =================================================
             # MSD NATIVO DE ETTERNA
             # =================================================
@@ -5105,13 +4733,6 @@ def calculation_loop():
                 )
 
 
-            with lock:
-
-                current_msd_data = (
-                    msd_result
-                )
-
-
             # =================================================
             # FACTORES + DAN
             # =================================================
@@ -5125,11 +4746,6 @@ def calculation_loop():
             dan_label, dan_numeric = get_dan_from_diff(
                 SR, engine=difficulty_engine,
             )
-
-
-            _last_dan_label = dan_label
-            _last_dan_numeric = dan_numeric
-            _last_sr = SR
 
 
             print()
@@ -5188,7 +4804,7 @@ def calculation_loop():
                         ),
                     )
                     debug_diagnostics.remember_engine_rating(
-                        state[:-3], difficulty_engine, SR, dan_label,
+                        state[:6], difficulty_engine, SR, dan_label,
                     )
                 except Exception as diag_exc:
                     # Debugging is observational and must never fail a chart.
@@ -5202,16 +4818,15 @@ def calculation_loop():
             # =================================================
 
             loading = False
-            last_state = state
-
 
             # The graph, skillsets and Dan are published on the Tk thread
             # together, and only for the latest bridge snapshot.
             root.after(
                 0,
                 lambda _s=state, _t=t_arr, _d=d_arr,
-                       _label=dan_label, _numeric=dan_numeric:
-                _publish_calculation(_s, _t, _d, _label, _numeric),
+                       _label=dan_label, _numeric=dan_numeric,
+                       _msd=msd_result, _rating=SR:
+                _publish_calculation(_s, _t, _d, _label, _numeric, _msd, _rating),
             )
 
 
@@ -5220,8 +4835,6 @@ def calculation_loop():
             loading = False
             if connection_phase != "ready" or state != _calculation_snapshot():
                 continue
-            last_state = state
-
             if debug_diagnostics.enabled:
                 debug_diagnostics.report_error(
                     e,
@@ -5240,17 +4853,6 @@ def calculation_loop():
 
 
             error_detail = debug_diagnostics.format_calculation_error(e)
-            _last_dan_label = "Invalid Beatmap"
-            _last_dan_numeric = error_detail
-            _last_sr = None
-
-
-            with lock:
-
-                current_msd_data = None
-                current_strain_data = None
-
-
             root.after(
                 0,
                 lambda _s=state, _detail=error_detail:
