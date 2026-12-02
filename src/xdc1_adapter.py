@@ -47,6 +47,8 @@ def resolve_xdc1_binary(executable=None):
 
 # Match the native XDC1 analyse() duplicate policy, after rate scaling.
 DUP_MS = 10
+MAX_ENGINE_TIME_MS = 3_600_000  # 1 hour of rated chart time
+MAX_ENGINE_NOTES = 1_000_000
 
 
 def canonicalize_notes(notes, *, tap_marker=-1):
@@ -57,6 +59,8 @@ def canonicalize_notes(notes, *, tap_marker=-1):
     """
     normalized = []
     for entry in notes:
+        if len(normalized) >= MAX_ENGINE_NOTES:
+            raise ValueError("XDC1 chart exceeds the note limit")
         if len(entry) != 3:
             raise ValueError("Every note must have (column, head_ms, tail_ms)")
         col, head, tail = entry
@@ -88,6 +92,10 @@ def _prepare_input(notes, *, tap_marker=-1):
     if len(normalized) < 2:
         raise ValueError("At least two distinct playable notes are required for XDC1")
     offset = max(0, -normalized[0][1])
+    end = max(head if tail == tap_marker else max(head, tail)
+              for _, head, tail in normalized) + offset
+    if end > MAX_ENGINE_TIME_MS:
+        raise ValueError("XDC1 chart exceeds the 1-hour rated time limit")
     rows = [
         f"{col} {head + offset} {tail + offset if tail != tap_marker else -1}"
         for col, head, tail in normalized

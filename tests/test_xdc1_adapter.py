@@ -143,6 +143,22 @@ class XDC1AdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "distinct playable notes"):
             adapter._prepare_input([(0, 0, -1), (0, 5, -1)])
 
+    def test_extreme_timestamps_are_rejected_before_allocation(self):
+        for notes in ([(0, 0, -1), (1, 10**12, -1)],
+                      [(0, -10**12, None), (1, 0, None)],
+                      [(0, 0, 10**12), (1, 100, -1)]):
+            marker = None if notes[0][2] is None else -1
+            with self.assertRaisesRegex(ValueError, "rated time limit"):
+                adapter._prepare_input(notes, tap_marker=marker)
+        for rate in ("1", "0.000000000001"):
+            result = subprocess.run(
+                [str(self.binary), "--rate", rate, "--graph"],
+                input="0 0 -1\n1 999999999999 -1\n", text=True,
+                capture_output=True, timeout=5,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("rated time limit", result.stderr)
+
     def test_nonexistent_binary_is_clear_error(self):
         with self.assertRaises(FileNotFoundError):
             adapter.analyze_notes(

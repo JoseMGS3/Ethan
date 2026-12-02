@@ -90,7 +90,7 @@ def _merge_defaults(data):
     # remain untouched.
     try:
         source_version = int(data.get("config_version", 1))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         source_version = 1
 
     etterna_root = data.get("etterna_root")
@@ -167,13 +167,18 @@ def _merge_defaults(data):
         # The active window's saved geometry can otherwise restore an old
         # oversized preset even after updating window_sizes.
         match = re.match(r"(\d+)x(\d+)(.*)", window_geometry)
-        width, height = int(match.group(1)), int(match.group(2))
-        _, migrated_height = _migrate_legacy_preset_size(
-            result["layout"], width, height, source_version
-        )
-        result["main_window_geometry"] = (
-            f"{width}x{migrated_height}{match.group(3)}"
-        )
+        try:
+            width, height = int(match.group(1)), int(match.group(2))
+        except (ValueError, OverflowError):
+            pass
+        else:
+            _, migrated_height = _migrate_legacy_preset_size(
+                result["layout"], width, height, source_version
+            )
+            if 0 < width <= 3840 and 0 < migrated_height <= 2160:
+                result["main_window_geometry"] = (
+                    f"{width}x{migrated_height}{match.group(3)}"
+                )
 
     global_hotkeys = data.get("global_hotkeys")
     if isinstance(global_hotkeys, bool):
@@ -199,7 +204,7 @@ def _merge_defaults(data):
                     720
                 )
             )
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             width = 680
             height = 720
 

@@ -1,11 +1,14 @@
-# Runtime dependencies
-numpy
-Pillow
-svg2png-py>=1.1.0
-
-# Build dependency
-PyInstaller
-
-# Linux-only desktop integrations
-python-xlib>=0.33; sys_platform == "linux"
-dbus-next>=0.2.3; sys_platform == "linux"
+# Versions used by the successful F3.1 Windows/Linux CI builds.
+numpy==2.5.5
+Pillow==13.0.0
+svg2png-py==1.1.0
+PyInstaller==6.22.3
+altgraph==0.17.5
+packaging==26.4
+pyinstaller-hooks-contrib==2026.10
+setuptools==84.2.1
+pefile==2024.8.26; sys_platform == "win32"
+pywin32-ctypes==0.2.3; sys_platform == "win32"
+python-xlib==0.33; sys_platform == "linux"
+dbus-next==0.2.3; sys_platform == "linux"
+six==1.17.0; sys_platform == "linux"

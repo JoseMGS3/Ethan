@@ -1410,6 +1410,8 @@ struct Analysis {
 };
 
 constexpr double GRID_MS = 25.0;
+constexpr int MAX_ENGINE_TIME_MS = 3600000;
+constexpr size_t MAX_ENGINE_NOTES = 1000000;
 
 // same column within this many ms is one note mapped twice.
 constexpr int DUP_MS = 10;
@@ -1422,6 +1424,13 @@ constexpr double LN_X = 1.3275;
 // column within DUP_MS is merged into the one before.
 Analysis analyse(const std::vector<Note>& notes) {
     Analysis a;
+    if (notes.size() > MAX_ENGINE_NOTES)
+        throw std::runtime_error("XDC1 chart exceeds the note limit");
+    for (const Note& n : notes) {
+        if (n.k < 0 || n.k > 3 || n.h < 0 || n.h > MAX_ENGINE_TIME_MS ||
+            n.t > MAX_ENGINE_TIME_MS)
+            throw std::runtime_error("XDC1 invalid column or chart exceeds the 1-hour rated time limit");
+    }
     std::vector<Note> seq;
     std::array<int, 4> last = {-1, -1, -1, -1};
     for (const Note& n : notes) {
@@ -1582,14 +1591,19 @@ std::vector<RawNote> parse_plain(std::istream& in) {
 // times become floor(t / rate). a tail before its head is read as a tap.
 std::vector<xdc1::Note> notes_at(const std::vector<RawNote>& raw, double rate) {
     std::vector<xdc1::Note> seq;
+    if (raw.size() > xdc1::MAX_ENGINE_NOTES)
+        throw std::runtime_error("XDC1 chart exceeds the note limit");
+    if (!std::isfinite(rate) || rate <= 0.0)
+        throw std::runtime_error("invalid rate");
     seq.reserve(raw.size());
     for (const RawNote& r : raw) {
-        long long h = r.h, t = r.t;
-        if (rate != 1.0) {
-            h = static_cast<long long>(std::floor(h / rate));
-            if (t >= 0) t = static_cast<long long>(std::floor(t / rate));
-        }
-        if (h < 0) throw std::runtime_error("negative note time");
+        const double scaled_h = std::floor(r.h / rate);
+        const double scaled_t = r.t >= 0 ? std::floor(r.t / rate) : -1.0;
+        if (!std::isfinite(scaled_h) || !std::isfinite(scaled_t) ||
+            scaled_h < 0 || scaled_h > xdc1::MAX_ENGINE_TIME_MS ||
+            scaled_t > xdc1::MAX_ENGINE_TIME_MS)
+            throw std::runtime_error("XDC1 chart exceeds the 1-hour rated time limit or has invalid timing");
+        long long h = static_cast<long long>(scaled_h), t = static_cast<long long>(scaled_t);
         if (t >= 0 && t < h) t = -1;
         seq.push_back({r.k, static_cast<int>(h), static_cast<int>(t)});
     }
