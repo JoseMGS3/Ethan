@@ -1,6 +1,7 @@
 """Integration tests: XDC1 C++ CLI invoked via DanielEtterna's Python adapter."""
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -148,7 +149,7 @@ class XDC1AdapterTests(unittest.TestCase):
                       [(0, -10**12, None), (1, 0, None)],
                       [(0, 0, 10**12), (1, 100, -1)]):
             marker = None if notes[0][2] is None else -1
-            with self.assertRaisesRegex(ValueError, "rated time limit"):
+            with self.assertRaisesRegex(ValueError, "grid point budget"):
                 adapter._prepare_input(notes, tap_marker=marker)
         for rate in ("1", "0.000000000001"):
             result = subprocess.run(
@@ -157,7 +158,36 @@ class XDC1AdapterTests(unittest.TestCase):
                 capture_output=True, timeout=5,
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("rated time limit", result.stderr)
+            self.assertIn("grid point budget", result.stderr)
+
+    def test_marathon_over_one_hour_is_accepted(self):
+        with patch.dict(os.environ, {"ETHAN_XDC1_MAX_GRID_POINTS": ""}):
+            notes = [(0, 0, -1), (1, 3_660_000, -1)]
+            payload, offset = adapter._prepare_input(notes)
+            self.assertEqual(offset, 0)
+            result = subprocess.run(
+                [str(self.binary)], input=payload, text=True,
+                capture_output=True, check=True, timeout=45,
+            )
+            self.assertIn("rating", json.loads(result.stdout))
+
+    def test_grid_budget_is_configurable_and_consistent(self):
+        with patch.dict(os.environ, {"ETHAN_XDC1_MAX_GRID_POINTS": "100"}):
+            # 1474 + 1000 ms needs 99 grid points; 1500 needs 101.
+            adapter._prepare_input([(0, 0, -1), (1, 1474, -1)])
+            with self.assertRaisesRegex(ValueError, "grid point budget"):
+                adapter._prepare_input([(0, 0, -1), (1, 1500, -1)])
+            for end, accepted in ((1474, True), (1500, False)):
+                result = subprocess.run(
+                    [str(self.binary)], input=f"0 0 -1\n1 {end} -1\n",
+                    text=True, capture_output=True, timeout=5,
+                )
+                self.assertEqual(result.returncode == 0, accepted)
+        with patch.dict(os.environ, {"ETHAN_XDC1_MAX_GRID_POINTS": "2000000"}):
+            adapter._prepare_input([(0, 0, -1), (1, 28_800_000, -1)])
+        with patch.dict(os.environ, {"ETHAN_XDC1_MAX_GRID_POINTS": "invalid"}):
+            with self.assertRaisesRegex(ValueError, "ETHAN_XDC1_MAX_GRID_POINTS"):
+                adapter._prepare_input([(0, 0, -1), (1, 100, -1)])
 
     def test_nonexistent_binary_is_clear_error(self):
         with self.assertRaises(FileNotFoundError):

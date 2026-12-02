@@ -47,8 +47,22 @@ def resolve_xdc1_binary(executable=None):
 
 # Match the native XDC1 analyse() duplicate policy, after rate scaling.
 DUP_MS = 10
-MAX_ENGINE_TIME_MS = 3_600_000  # 1 hour of rated chart time
+ENGINE_GRID_MS = 25
+ENGINE_GRID_PADDING_MS = 1000
+DEFAULT_ENGINE_GRID_POINTS = 1_000_000
+MAX_CONFIGURABLE_GRID_POINTS = 4_000_000
 MAX_ENGINE_NOTES = 1_000_000
+
+
+def engine_grid_budget():
+    """Bound grid allocations; support long marathon charts by default."""
+    raw = os.environ.get("ETHAN_XDC1_MAX_GRID_POINTS", "")
+    if not raw:
+        return DEFAULT_ENGINE_GRID_POINTS
+    if (len(raw) > 7 or not raw.isascii() or not raw.isdigit()
+            or not 41 <= int(raw) <= MAX_CONFIGURABLE_GRID_POINTS):
+        raise ValueError("ETHAN_XDC1_MAX_GRID_POINTS must be an integer from 41 to 4000000")
+    return int(raw)
 
 
 def canonicalize_notes(notes, *, tap_marker=-1):
@@ -94,8 +108,9 @@ def _prepare_input(notes, *, tap_marker=-1):
     offset = max(0, -normalized[0][1])
     end = max(head if tail == tap_marker else max(head, tail)
               for _, head, tail in normalized) + offset
-    if end > MAX_ENGINE_TIME_MS:
-        raise ValueError("XDC1 chart exceeds the 1-hour rated time limit")
+    points = (end + ENGINE_GRID_PADDING_MS) // ENGINE_GRID_MS + 1
+    if points > engine_grid_budget():
+        raise ValueError("XDC1 chart exceeds the grid point budget")
     rows = [
         f"{col} {head + offset} {tail + offset if tail != tap_marker else -1}"
         for col, head, tail in normalized

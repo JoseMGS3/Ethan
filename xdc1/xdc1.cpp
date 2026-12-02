@@ -1410,8 +1410,26 @@ struct Analysis {
 };
 
 constexpr double GRID_MS = 25.0;
-constexpr int MAX_ENGINE_TIME_MS = 3600000;
+constexpr int DEFAULT_ENGINE_GRID_POINTS = 1000000;
+constexpr int MAX_CONFIGURABLE_GRID_POINTS = 4000000;
 constexpr size_t MAX_ENGINE_NOTES = 1000000;
+constexpr int GRID_PADDING_MS = 1000;
+
+int engine_grid_budget() {
+    const char* raw = std::getenv("ETHAN_XDC1_MAX_GRID_POINTS");
+    if (!raw || !*raw) return DEFAULT_ENGINE_GRID_POINTS;
+    if (std::strlen(raw) > 7 || std::strspn(raw, "0123456789") != std::strlen(raw))
+        throw std::runtime_error("ETHAN_XDC1_MAX_GRID_POINTS must be an integer from 41 to 4000000");
+    const unsigned long value = std::strtoul(raw, nullptr, 10);
+    if (value < 41 || value > MAX_CONFIGURABLE_GRID_POINTS)
+        throw std::runtime_error("ETHAN_XDC1_MAX_GRID_POINTS must be an integer from 41 to 4000000");
+    return static_cast<int>(value);
+}
+
+// Last integer timestamp whose padded 25-ms grid fits the budget.
+int engine_max_time_ms() {
+    return engine_grid_budget() * static_cast<int>(GRID_MS) - GRID_PADDING_MS - 1;
+}
 
 // same column within this many ms is one note mapped twice.
 constexpr int DUP_MS = 10;
@@ -1426,10 +1444,11 @@ Analysis analyse(const std::vector<Note>& notes) {
     Analysis a;
     if (notes.size() > MAX_ENGINE_NOTES)
         throw std::runtime_error("XDC1 chart exceeds the note limit");
+    const int max_time = engine_max_time_ms();
     for (const Note& n : notes) {
-        if (n.k < 0 || n.k > 3 || n.h < 0 || n.h > MAX_ENGINE_TIME_MS ||
-            n.t > MAX_ENGINE_TIME_MS)
-            throw std::runtime_error("XDC1 invalid column or chart exceeds the 1-hour rated time limit");
+        if (n.k < 0 || n.k > 3 || n.h < 0 || n.h > max_time ||
+            n.t > max_time)
+            throw std::runtime_error("XDC1 invalid column or chart exceeds the grid point budget");
     }
     std::vector<Note> seq;
     std::array<int, 4> last = {-1, -1, -1, -1};
@@ -1452,7 +1471,8 @@ Analysis analyse(const std::vector<Note>& notes) {
         any_ln = any_ln || n.t >= 0;
     }
     Vec& grid = a.grid;
-    for (double t = 0.0; t <= end + 1000.0; t += GRID_MS) grid.push_back(t);
+    grid.reserve(static_cast<size_t>((end + GRID_PADDING_MS) / GRID_MS) + 1);
+    for (double t = 0.0; t <= end + GRID_PADDING_MS; t += GRID_MS) grid.push_back(t);
     const double x = hit_window_unit();
 
     // pressing strain, and the rice strain (held fingers stay busy, so it differs).
@@ -1595,14 +1615,15 @@ std::vector<xdc1::Note> notes_at(const std::vector<RawNote>& raw, double rate) {
         throw std::runtime_error("XDC1 chart exceeds the note limit");
     if (!std::isfinite(rate) || rate <= 0.0)
         throw std::runtime_error("invalid rate");
+    const int max_time = xdc1::engine_max_time_ms();
     seq.reserve(raw.size());
     for (const RawNote& r : raw) {
         const double scaled_h = std::floor(r.h / rate);
         const double scaled_t = r.t >= 0 ? std::floor(r.t / rate) : -1.0;
         if (!std::isfinite(scaled_h) || !std::isfinite(scaled_t) ||
-            scaled_h < 0 || scaled_h > xdc1::MAX_ENGINE_TIME_MS ||
-            scaled_t > xdc1::MAX_ENGINE_TIME_MS)
-            throw std::runtime_error("XDC1 chart exceeds the 1-hour rated time limit or has invalid timing");
+            scaled_h < 0 || scaled_h > max_time ||
+            scaled_t > max_time)
+            throw std::runtime_error("XDC1 chart exceeds the grid point budget or has invalid timing");
         long long h = static_cast<long long>(scaled_h), t = static_cast<long long>(scaled_t);
         if (t >= 0 && t < h) t = -1;
         seq.push_back({r.k, static_cast<int>(h), static_cast<int>(t)});
