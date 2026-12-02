@@ -1,6 +1,6 @@
 # Ethan (DanielEtterna 2.0)
 
-Ethan (formerly DanielEtterna), a real-time difficulty calculator for 4K Etterna . Supports .osu, .ssc and .sm files.
+Ethan (formerly DanielEtterna), is a real-time difficulty calculator for 4K Etterna . Supports .osu, .ssc and .sm files.
 **Ratings below Alpha Dan are enabled, but can be inaccurate.**
 
 **[Original Daniel](https://github.com/TheBagelOfMan/Daniel)** · **[Releases](https://github.com/JoseMGS3/Ethan/releases)**
