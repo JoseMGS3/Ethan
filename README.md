@@ -15,21 +15,21 @@ Ethan (formerly DanielEtterna), a real-time difficulty calculator for 4K Etterna
 
 ## Linux build from source
 
-IInstall the required build dependencies (Ubuntu/Debian):
+1. Install the required build dependencies (Ubuntu/Debian):
 
 ```bash
 sudo apt update
 sudo apt install git python3 python3-venv python3-tk g++
 ```
 
-Clone the repository:
+2. Clone the repository:
 
 ```bash
 git clone https://github.com/JoseMGS3/Ethan.git
 cd Ethan
 ```
 
-Build and launch Ethan:
+3. Build and launch Ethan:
 
 ```bash
 bash build_linux.sh
@@ -93,26 +93,51 @@ Ethan is currently developed and tested with Rebirth theme.
 Other themes may be compatible, but their `ScreenSelectMusic` and `ScreenGameplay` implementations can differ. The three Lua bridge actors must be loaded by the equivalent screens of the selected theme, and theme-specific rate/preview functions may require adaptation.
 
 
-# How to build
+# How to build (Windows)
 
-1. Install requirements with pip:
+### Requirements
+
+- Python 3 with pip and Tkinter.
+- Git.
+- Visual Studio Build Tools 2022 or 2026.
+- Desktop development with C++ workload.
+
+### Build from source
+
+1. Clone the repository:
 
 ```cmd
-pip install -r requirements.txt
+git clone https://github.com/JoseMGS3/Ethan.git
+cd Ethan
 ```
 
-2. On `main`/1.1.1, `build_windows.bat` produces the historical `dist/DanielEtterna.exe`. On `2.0-dev`, it compiles and packages XDC1 (Visual Studio Build Tools C++ required) and produces **`dist/Ethan.exe`**. Enable **Settings > General > Debug mode** below Engine to open the native Windows console and write the diagnostic log from the regular executable without restarting. A separate console build (`build_debug_windows.bat`, `dist/Ethan-Debug.exe`) remains optional.
-
-   If you prefer to build manually, run the following in the root.
-   On `2.0-dev`, first run `build_xdc1.bat` to compile the new C++ engine:
+2. Run the build script:
 
 ```cmd
-build_xdc1.bat
-py scripts/prepare_reform_png.py
-pyinstaller --clean --noconfirm --onefile --windowed --name Ethan --icon "src/icon.ico" --add-data "src/icon.ico;." --add-data "bridges;bridges" --add-data "src/nomenclatures/images;nomenclatures/images" --add-data "src/xdc1.exe;." src/daniel_etterna.py
+build_windows.bat
 ```
 
-   To keep the debug console, remove `--windowed`.
+The resulting executable will be located at:
+
+```text
+dist/Ethan.exe
+```
+
+### Debug build
+
+To build Ethan with a dedicated console:
+
+```cmd
+build_debug_windows.bat
+```
+
+- The resulting executable will be located at:
+
+```text
+dist/Ethan-Debug.exe
+```
+
+
 
    **Troubleshooting missing rank badges:** place the assets under
    `%LOCALAPPDATA%\\DanielEtterna\\nomenclatures\\images\\` or rebuild
