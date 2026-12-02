@@ -1,6 +1,5 @@
 import os
 import sys
-import json
 import time
 import threading
 import queue
@@ -14,7 +13,6 @@ from PIL import Image, ImageTk
 from pathlib import Path
 
 import numpy as np
-# import websocket
 
 import algorithm
 import chart_loader
@@ -53,7 +51,6 @@ def resource_path(relative_path):
 # --- Constants ---
 
 APP_VERSION = update_checker.APP_VERSION
-TOSU_WS = "ws://localhost:24050/ws"
 
 # ============================================================
 # ETTERNA
@@ -88,10 +85,6 @@ MENU_FILE = None
 # Se incrementa cada vez que cambia la ruta para forzar
 # a los bridges a releer el estado aunque el chart sea el mismo.
 bridge_config_revision = 0
-
-BREAK_ZERO_THRESHOLD_MS = 400
-TIME_JUMP_THRESHOLD_MS = 2000
-_OSU_TIMEOUT = 1.0
 
 MODE_COMPACT = 0
 MODE_STATISTICS = 1
@@ -205,7 +198,6 @@ _workers = runtime_workers.WorkerGroup()
 _initial_bridge_stamps = {}
 
 current_map = None
-current_mod = "NM"
 
 current_difficulty = ""
 current_meter = ""
@@ -224,26 +216,11 @@ menu_sample_start_ms = 0.0
 menu_receive_time = 0.0
 menu_rate = 1.0
 
-gameplay_prev_music_ms = None
-gameplay_is_moving = False
-
 last_state = None
 # Unique generation prevents old XDC1 results from reappearing after two LN toggles.
 _ln_toggle_revision = 0
 _selection_revision = 0
 _local_ln_keycode = None
-current_song_time_ms = 0
-
-_ws_receive_time = 0.0
-_ws_song_time_ms = 0
-_prev_song_time_ms = 0
-_prev_receive_time = 0.0
-_last_message_time = 0.0
-
-_paused = False
-_pause_time_ms = 0
-_frozen_interp_ms = 0.0
-
 loading = False
 loading_step = 0
 _last_loading_dot = 0.0
@@ -1274,10 +1251,6 @@ def update_dan_text(dan_label, dan_numeric):
                 dan_items[-1],
                 fill=fill
             )
-
-
-def set_dan_text(label, numeric):
-    root.after(0, lambda: update_dan_text(label, numeric))
 
 
 # ============================================================
@@ -3888,185 +3861,9 @@ def _tick():
         _tick
     )
 
-# --- WebSocket callbacks ---
-
-def on_open(ws_app):
-    global connection_phase, last_state
-    print("[WS] Connected to tosu.")
-    last_state = None
-    connection_phase = "waiting_map"
-    root.after(0, _draw_connection_screen)
-
-
-def on_message(ws_app, msg):
-    global current_map, current_mod, current_song_time_ms
-    global _ws_receive_time, _ws_song_time_ms, _prev_song_time_ms, _prev_receive_time
-    global connection_phase, last_state, _last_message_time
-    global _paused, _pause_time_ms, _frozen_interp_ms
-
-    _last_message_time = time.monotonic()
-
-    try:
-        d = json.loads(msg)
-        bm = d.get("menu", {}).get("bm")
-        if not bm:
-            return
-
-        folder = bm["path"]["folder"]
-        file = bm["path"]["file"]
-
-        if not folder or not file:
-            if connection_phase == "ready":
-                print("[WS] osu closed — no map data.")
-                last_state = None
-                connection_phase = "waiting_map"
-                root.after(0, _clear_normal_ui)
-                root.after(0, _draw_connection_screen)
-            return
-
-        songs = d["settings"]["folders"]["songs"]
-        new_map = os.path.join(songs, folder, file)
-        new_mod = get_rate_mod(read_mods(d))
-        new_time = bm.get("time", {}).get("current", 0)
-        now = time.monotonic()
-
-        with lock:
-            prev_ws_time = _ws_song_time_ms
-            current_map = new_map
-            current_mod = new_mod
-            current_song_time_ms = new_time
-            _prev_song_time_ms = _ws_song_time_ms
-            _prev_receive_time = _ws_receive_time
-            _ws_song_time_ms = new_time
-            _ws_receive_time = now
-
-        sd = current_strain_data
-        t_max_ms = float(sd[0][-1]) if (sd is not None and len(sd[0]) > 0) else None
-        at_end = (t_max_ms is not None) and (new_time >= t_max_ms - 500)
-
-        time_delta = new_time - prev_ws_time
-        jumped = abs(time_delta) > TIME_JUMP_THRESHOLD_MS and not (0 < time_delta < TIME_JUMP_THRESHOLD_MS)
-
-        if jumped and not at_end:
-            if _paused:
-                _paused = False
-                _pause_time_ms = 0
-            print(f"[Jump] Time jumped {time_delta:+.0f} ms — clearing pause markers")
-            root.after(0, graph.clear_all_pause_markers)
-
-        elif new_time == prev_ws_time and not at_end:
-            if not _paused:
-                _paused = True
-                _pause_time_ms = new_time
-                _frozen_interp_ms = float(new_time)
-                print(f"[Pause] Detected at {new_time} ms")
-                root.after(0, lambda t=new_time, m=new_mod: graph.add_pause_marker(t, m))
-
-        else:
-            if _paused:
-                _paused = False
-                _pause_time_ms = 0
-                print(f"[Pause] Resumed at {new_time} ms")
-
-        if connection_phase != "ready":
-            connection_phase = "ready"
-            print("[WS] Map data received. Entering normal operation.")
-            root.after(0, _clear_connection_screen)
-
-    except Exception:
-        pass
-
-
-def on_close(ws_app, close_status_code, close_msg):
-    global connection_phase, last_state, _paused
-    print(f"[WS] Disconnected from tosu (code={close_status_code}).")
-    last_state = None
-    _paused = False
-    connection_phase = "connecting"
-    root.after(0, _clear_normal_ui)
-    root.after(0, _draw_connection_screen)
-
-
-def on_error(ws_app, error):
-    print(f"[WS] Error: {error}")
-
-
-def read_mods(d):
-    return (
-        d.get("gameplay", {}).get("mods", {}).get("str")
-        or d.get("menu", {}).get("mods", {}).get("str")
-        or ""
-    )
-
-
-def get_rate_mod(m):
-    if "DT" in m or "NC" in m:
-        return "DT"
-    if "HT" in m:
-        return "HT"
-    return "NM"
-
 # ============================================================
 # ETTERNA BRIDGE
 # ============================================================
-
-def _read_bridge_file(path):
-    """
-    Lee un archivo bridge key=value.
-    Acepta path=None para permitir que el programa arranque
-    antes de que el usuario configure la ruta de Etterna.
-    """
-    if (
-        path is None
-        or not path.exists()
-    ):
-        return None
-
-    try:
-        text = path.read_text(
-            encoding="utf-8",
-            errors="ignore"
-        )
-
-    except OSError:
-        return None
-
-    data = {}
-
-    for line in text.splitlines():
-
-        if "=" not in line:
-            continue
-
-        key, value = line.split(
-            "=",
-            1
-        )
-
-        data[
-            key.strip()
-        ] = value.strip()
-
-    return data
-
-
-def read_etterna_bridge():
-    return _read_bridge_file(
-        BRIDGE_FILE
-    )
-
-
-def read_gameplay_bridge():
-    return _read_bridge_file(
-        GAMEPLAY_FILE
-    )
-
-
-def read_menu_bridge():
-    return _read_bridge_file(
-        MENU_FILE
-    )
-
 
 def etterna_menu_loop():
     global menu_music_ms, menu_sample_start_ms, menu_receive_time, menu_rate
@@ -4126,45 +3923,8 @@ def etterna_gameplay_loop():
         _workers.stop_event.wait(0.015)
 
 
-def normalize_difficulty(value):
-
-    if not value:
-        return ""
-
-    value = value.strip()
-
-    value = value.replace(
-        "Difficulty_",
-        ""
-    )
-
-    return value.lower()
-
-
-def resolve_song_directory(song_dir):
-    return etterna_paths.resolve(ETTERNA_ROOT, song_dir)
-
-
 def resolve_step_file(step_file):
     return etterna_paths.resolve(ETTERNA_ROOT, step_file)
-
-
-def find_sm_file(song_directory):
-
-    if (
-        song_directory is None
-        or not song_directory.exists()
-    ):
-        return None
-
-    files = list(
-        song_directory.glob("*.sm")
-    )
-
-    if not files:
-        return None
-
-    return files[0]
 
 
 def find_selected_sm_chart(data, difficulty, meter, description="", stepstype=""):
@@ -5194,14 +4954,6 @@ if not _initial_path_valid:
         350,
         open_settings
     )
-
-
-def _ws_loop():
-    return
-
-
-def _message_timeout_watcher():
-    return
 
 
 if _SMOKE_TEST:
