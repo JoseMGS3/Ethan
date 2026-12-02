@@ -17,18 +17,24 @@ Ethan (formerly DanielEtterna), a real-time difficulty calculator for 4K Etterna
 
 IInstall the required build dependencies (Ubuntu/Debian):
 
+```bash
 sudo apt update
 sudo apt install git python3 python3-venv python3-tk g++
+```
 
 Clone the repository:
 
+```bash
 git clone https://github.com/JoseMGS3/Ethan.git
 cd Ethan
+```
 
 Build and launch Ethan:
 
+```bash
 bash build_linux.sh
 ./dist/Ethan-linux
+```
 
 
 ## License
