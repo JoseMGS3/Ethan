@@ -176,17 +176,35 @@ class FastGraph:
         frac = max(0.0, min((adj_time - self._t_min) / duration, 1.0)) if duration > 0 else 0.0
         split_px = max(0, min(round(PAD_X + frac * self._plot_w), self._w))
 
-        if split_px == self._last_split_px:
+        previous = self._last_split_px
+        if split_px == previous:
             return
-        self._last_split_px = split_px
 
         buf = self._composite_rgb
-        if split_px > 0:
-            buf[:, :split_px, :] = self._played_rgb[:, :split_px, :]
-        if split_px < self._w:
-            buf[:, split_px:, :] = self._unplayed_rgb[:, split_px:, :]
-
-        self._tk_photo.configure(data=self._ppm_header + buf.tobytes())
+        if 0 <= previous <= self._w:
+            # The previous image is already on screen. Only the strip
+            # crossed by the cursor changes, even after a backward seek.
+            left, right = sorted((previous, split_px))
+            source = self._played_rgb if split_px > previous else self._unplayed_rgb
+            buf[:, left:right, :] = source[:, left:right, :]
+            strip = buf[:, left:right, :]
+            header = f"P6\n{right - left} {strip.shape[0]}\n255\n".encode("ascii")
+            try:
+                # Tcl/Tk supports binary PPM data and a destination offset.
+                self._tk_photo.tk.call(str(self._tk_photo), "put",
+                                        header + strip.tobytes(),
+                                        "-format", "PPM", "-to", left, 0)
+            except tk.TclError:
+                # Compatibility fallback if partial PPM is unsupported.
+                self._tk_photo.configure(data=self._ppm_header + buf.tobytes())
+        else:
+            # New chart, resize, colour or image rebuild: full refresh.
+            if split_px > 0:
+                buf[:, :split_px, :] = self._played_rgb[:, :split_px, :]
+            if split_px < self._w:
+                buf[:, split_px:, :] = self._unplayed_rgb[:, split_px:, :]
+            self._tk_photo.configure(data=self._ppm_header + buf.tobytes())
+        self._last_split_px = split_px
 
     def add_pause_marker(self, song_time_ms, mod="NM"):
         """Add a red vertical line at the given song time. Call from main thread only."""

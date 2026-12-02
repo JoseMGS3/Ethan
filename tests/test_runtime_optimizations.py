@@ -160,6 +160,62 @@ class HiddenGraphRenderingTests(unittest.TestCase):
         graph.show()
         self.assertIsNone(graph._last_position)
 
+    def test_cursor_updates_only_changed_pixels_in_both_directions(self):
+        graph, _canvas, photo = self.make_graph()
+        graph.set_data([0, 1540], [1, 2])
+        # Width 160, PAD_X 6: every 10ms advances one pixel.
+        graph.update_position(0)
+        self.assertEqual(graph._last_split_px, 6)
+        photo.configure.assert_called_once()
+        photo.tk.call.assert_not_called()
+
+        def check_strip(position, left, right, fill):
+            graph.update_position(position)
+            args = photo.tk.call.call_args.args
+            self.assertEqual(args[:2], (str(photo), "put"))
+            self.assertEqual(args[3:], ("-format", "PPM", "-to", left, 0))
+            header = f"P6\n{right-left} 80\n255\n".encode("ascii")
+            self.assertEqual(args[2], header + bytes([fill]) * (80 * (right-left) * 3))
+            split = graph._last_split_px
+            np.testing.assert_array_equal(graph._composite_rgb[:, :split], graph._played_rgb[:, :split])
+            np.testing.assert_array_equal(graph._composite_rgb[:, split:], graph._unplayed_rgb[:, split:])
+
+        check_strip(10, 6, 7, 0)
+        check_strip(100, 7, 16, 0)
+        check_strip(20, 8, 16, 1)
+        check_strip(1540, 8, 160, 0)
+        check_strip(0, 6, 160, 1)
+        calls = photo.tk.call.call_count
+        graph.update_position(0)
+        self.assertEqual(photo.tk.call.call_count, calls)
+        photo.configure.assert_called_once()
+
+    def test_cursor_partial_update_falls_back_to_complete_image(self):
+        import tkinter as tk
+        graph, _canvas, photo = self.make_graph()
+        graph.set_data([0, 1540], [1, 2])
+        graph.update_position(0)
+        photo.tk.call.side_effect = tk.TclError("partial PPM unsupported")
+        graph.update_position(10)
+        self.assertEqual(photo.configure.call_count, 2)
+        self.assertEqual(graph._last_split_px, 7)
+        self.assertEqual(photo.configure.call_args.kwargs["data"],
+                         graph._ppm_header + graph._composite_rgb.tobytes())
+
+    def test_cursor_reinitializes_after_chart_or_color_change(self):
+        graph, _canvas, photo = self.make_graph()
+        graph.set_data([0, 1540], [1, 2])
+        graph.update_position(0)
+        graph.update_position(10)
+        self.assertEqual(photo.tk.call.call_count, 1)
+        graph.set_color("#00ffd5")
+        graph.update_position(10)
+        self.assertEqual(photo.configure.call_count, 2)
+        graph.set_data([0, 1540], [1, 3])
+        graph.update_position(10)
+        self.assertEqual(photo.configure.call_count, 3)
+        self.assertEqual(photo.tk.call.call_count, 1)
+
     def test_hidden_without_data_never_renders_image(self):
         graph, _canvas, photo = self.make_graph()
         graph.hide()
