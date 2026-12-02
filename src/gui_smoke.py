@@ -57,6 +57,26 @@ def run(app):
     try:
         root.update()
         assert root.title() == "Ethan"
+        # Exercise the real Tcl/Tk image, not a mock, in both packages.
+        from graph_fast import FastGraph
+        import numpy as np
+        scratch = tk.Canvas(root)
+        probe = FastGraph(scratch, 30, 40)
+        try:
+            probe.set_data([0, 1000, 2000], [1, 3, 2])
+            for position in (0, 50, 900, 200, 2000, 0):
+                probe.update_position(position)
+                actual = np.array([[probe._tk_photo.get(x, y) for x in range(40)]
+                                   for y in range(30)], dtype=np.uint8)
+                np.testing.assert_array_equal(actual, probe._composite_rgb)
+            probe.set_color("#00ffd5")
+            probe.update_position(900)
+            actual = np.array([[probe._tk_photo.get(x, y) for x in range(40)]
+                               for y in range(30)], dtype=np.uint8)
+            np.testing.assert_array_equal(actual, probe._composite_rgb)
+        finally:
+            probe.destroy()
+            scratch.destroy()
         if sys.platform.startswith("linux"):
             from linux_hotkeys import LinuxHotkeyManager
             manager = LinuxHotkeyManager()

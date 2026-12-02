@@ -27,6 +27,7 @@ import dan_image_renderer
 import xdc1_adapter
 import etterna_xdc1_pipeline
 import playback_clock
+import runtime_workers
 import debug_diagnostics
 import debug_console
 import bridge_installer
@@ -200,6 +201,8 @@ DAN_ORDER_START = 11
 # --- State ---
 
 lock = threading.Lock()
+_workers = runtime_workers.WorkerGroup()
+_initial_bridge_stamps = {}
 
 current_map = None
 current_mod = "NM"
@@ -298,7 +301,7 @@ def _set_etterna_root(path_value):
     global BRIDGE_FILE
     global GAMEPLAY_FILE
     global MENU_FILE
-    global bridge_config_revision, _selection_revision
+    global bridge_config_revision, _selection_revision, _initial_bridge_stamps
     global connection_phase
     global last_state
     global current_map
@@ -326,6 +329,10 @@ def _set_etterna_root(path_value):
         BRIDGE_FILE = save_dir / "DanielBridge.txt" if save_dir is not None else None
         GAMEPLAY_FILE = save_dir / "DanielGameplay.txt" if save_dir is not None else None
         MENU_FILE = save_dir / "DanielMenu.txt" if save_dir is not None else None
+        _initial_bridge_stamps = {
+            path: playback_clock.file_stamp(path)
+            for path in (BRIDGE_FILE, GAMEPLAY_FILE, MENU_FILE)
+        }
         connection_phase = phase
         bridge_config_revision += 1
         _selection_revision += 1
@@ -347,36 +354,6 @@ _set_etterna_root(
         ""
     )
 )
-
-
-def _clear_bridge_files():
-    """
-    Elimina los estados persistentes de la sesión anterior.
-
-    Los Lua bridges vuelven a crear estos archivos cuando Etterna
-    produzca información nueva, evitando mostrar el último chart
-    simplemente porque quedó guardado en Save/.
-    """
-    for path in (
-        BRIDGE_FILE,
-        GAMEPLAY_FILE,
-        MENU_FILE,
-    ):
-        if path is None:
-            continue
-
-        try:
-            if path.exists():
-                path.unlink()
-        except OSError as exc:
-            print(
-                "[Etterna] Could not clear stale bridge file:",
-                path,
-                exc,
-            )
-
-
-_clear_bridge_files()
 
 
 # --- Window setup ---
@@ -3857,6 +3834,9 @@ def _tick():
 
     # Las acciones del hook global se encolan desde el hilo de Windows
     # y se ejecutan aquí, de forma segura, en el hilo principal de Tk.
+    if _workers.stop_event.is_set():
+        return
+    _workers.drain(root.report_callback_exception)
     _poll_global_hotkeys()
 
     now = time.monotonic()
@@ -4093,15 +4073,16 @@ def etterna_menu_loop():
 
     last_mtime = None
     last_source = None
-    while True:
+    while not _workers.stop_event.is_set():
         with lock:
             menu_file, revision = MENU_FILE, bridge_config_revision
+            initial_stamp = _initial_bridge_stamps.get(menu_file)
         source = (menu_file, revision)
         if source != last_source:
-            last_source, last_mtime = source, None
+            last_source, last_mtime = source, initial_stamp
         if menu_file is None or not menu_file.exists():
             last_mtime = None
-            time.sleep(0.05)
+            _workers.stop_event.wait(0.05)
             continue
         sample = playback_clock.read_menu_sample(menu_file, last_mtime)
         if sample is not None:
@@ -4113,7 +4094,7 @@ def etterna_menu_loop():
                     menu_sample_start_ms = start_ms
                     menu_rate = rate
                     menu_receive_time = time.monotonic()
-        time.sleep(0.03)
+        _workers.stop_event.wait(0.03)
 
 
 def etterna_gameplay_loop():
@@ -4121,15 +4102,16 @@ def etterna_gameplay_loop():
 
     last_mtime = None
     last_source = None
-    while True:
+    while not _workers.stop_event.is_set():
         with lock:
             gameplay_file, revision = GAMEPLAY_FILE, bridge_config_revision
+            initial_stamp = _initial_bridge_stamps.get(gameplay_file)
         source = (gameplay_file, revision)
         if source != last_source:
-            last_source, last_mtime = source, None
+            last_source, last_mtime = source, initial_stamp
         if gameplay_file is None or not gameplay_file.exists():
             last_mtime = None
-            time.sleep(0.05)
+            _workers.stop_event.wait(0.05)
             continue
         sample = playback_clock.read_gameplay_sample(gameplay_file, last_mtime)
         if sample is not None:
@@ -4141,7 +4123,7 @@ def etterna_gameplay_loop():
                     gameplay_rate = rate
                     gameplay_active = playing
                     gameplay_receive_time = time.monotonic()
-        time.sleep(0.015)
+        _workers.stop_event.wait(0.015)
 
 
 def normalize_difficulty(value):
@@ -4290,15 +4272,22 @@ def etterna_bridge_loop():
     previous_source = None
     print("[Etterna] Waiting for bridge...")
 
-    while True:
+    while not _workers.stop_event.is_set():
         with lock:
             bridge_file, root_path = BRIDGE_FILE, ETTERNA_ROOT
             revision = bridge_config_revision
+            initial_stamp = _initial_bridge_stamps.get(bridge_file)
+            menu_seen, gameplay_seen, playing = menu_receive_time, gameplay_receive_time, gameplay_active
 
         source = (bridge_file, revision)
         if source != previous_source:
             previous_source, previous_bridge_state = source, None
 
+        if not playback_clock.startup_selection_is_live(
+                bridge_file, initial_stamp, menu_seen, gameplay_seen, playing):
+            if bridge_file is not None and bridge_file.exists():
+                _workers.stop_event.wait(0.1)
+                continue
         state = playback_clock.read_selection_sample(bridge_file)
         if state is None:
             # An incomplete write isn't a disconnect. Only actual absence
@@ -4308,8 +4297,8 @@ def etterna_bridge_loop():
                     previous_bridge_state = None
                 valid = root_path is not None and config_manager.validate_etterna_root(root_path)[0]
                 phase = "connecting" if valid else "needs_config"
-                root.after(0, lambda rev=revision, p=phase: _apply_bridge_selection(rev, p))
-            time.sleep(0.2)
+                _workers.post(lambda rev=revision, p=phase: _apply_bridge_selection(rev, p))
+            _workers.stop_event.wait(0.2)
             continue
 
         key = tuple(state.get(field, "") for field in (
@@ -4326,9 +4315,9 @@ def etterna_bridge_loop():
             previous_bridge_state = signature
             phase = "ready" if usable else "waiting_map"
             native = get_native_msd_from_state(state) if usable else None
-            root.after(0, lambda rev=revision, p=phase, f=step_file, st=state, n=native:
+            _workers.post(lambda rev=revision, p=phase, f=step_file, st=state, n=native:
                        _apply_bridge_selection(rev, p, f, st, n))
-        time.sleep(0.1)
+        _workers.stop_event.wait(0.1)
 
 
 def _show_graph_if_full():
@@ -4438,12 +4427,13 @@ def _publish_calculation_error(state, detail):
 
 
 def _calculate_chart_difficulty(data, selected, rate, difficulty_engine,
-                                include_long_notes):
+                                include_long_notes, cancel_event=None):
     """Dispatch a selected chart without running the other engine's parser."""
     if difficulty_engine == "XDC1":
         engine_started = time.perf_counter()
+        options = {"cancel_event": cancel_event} if cancel_event is not None else {}
         xdc1_result = etterna_xdc1_pipeline.analyze_etterna_chart(
-            data, selected, rate=rate, include_long_notes=include_long_notes,
+            data, selected, rate=rate, include_long_notes=include_long_notes, **options,
         )
         SR = xdc1_result["rating"]
         times = xdc1_result["times"]
@@ -4484,11 +4474,11 @@ def calculation_loop():
     global _last_dan_numeric
     global _last_sr
 
-    while True:
+    while not _workers.stop_event.is_set():
 
         if connection_phase != "ready":
 
-            time.sleep(0.1)
+            _workers.stop_event.wait(0.1)
             continue
 
 
@@ -4507,13 +4497,13 @@ def calculation_loop():
             or not os.path.exists(mp)
         ):
 
-            time.sleep(0.1)
+            _workers.stop_event.wait(0.1)
             continue
 
 
         if state == last_state:
 
-            time.sleep(0.1)
+            _workers.stop_event.wait(0.1)
             continue
 
 
@@ -4676,11 +4666,12 @@ def calculation_loop():
             SR, times, strain, factors, xdc1_result, engine_elapsed_ms = (
                 _calculate_chart_difficulty(
                     data, selected, rate, difficulty_engine, include_long_notes,
+                    cancel_event=_workers.stop_event,
                 )
             )
 
             # The song, rate or engine may have changed during computation.
-            if connection_phase != "ready" or state != _calculation_snapshot():
+            if _workers.stop_event.is_set() or connection_phase != "ready" or state != _calculation_snapshot():
                 loading = False
                 continue
 
@@ -4821,8 +4812,7 @@ def calculation_loop():
 
             # The graph, skillsets and Dan are published on the Tk thread
             # together, and only for the latest bridge snapshot.
-            root.after(
-                0,
+            _workers.post(
                 lambda _s=state, _t=t_arr, _d=d_arr,
                        _label=dan_label, _numeric=dan_numeric,
                        _msd=msd_result, _rating=SR:
@@ -4833,7 +4823,7 @@ def calculation_loop():
         except Exception as e:
 
             loading = False
-            if connection_phase != "ready" or state != _calculation_snapshot():
+            if _workers.stop_event.is_set() or connection_phase != "ready" or state != _calculation_snapshot():
                 continue
             if debug_diagnostics.enabled:
                 debug_diagnostics.report_error(
@@ -4853,14 +4843,13 @@ def calculation_loop():
 
 
             error_detail = debug_diagnostics.format_calculation_error(e)
-            root.after(
-                0,
+            _workers.post(
                 lambda _s=state, _detail=error_detail:
                 _publish_calculation_error(_s, _detail),
             )
 
 
-        time.sleep(0.1)
+        _workers.stop_event.wait(0.1)
 
 
 # --- Dan boundary tables ---
@@ -5110,6 +5099,9 @@ def get_dan_from_diff(diff, engine=None):
 
 
 def _on_app_close():
+    if _workers.stop_event.is_set():
+        return
+    _workers.stop_event.set()
     # Store the final size for this layout, plus Tk's exact geometry
     # (including the screen position, which can be negative on a 2nd display).
     try:
@@ -5131,7 +5123,17 @@ def _on_app_close():
     except OSError:
         pass
 
-    root.destroy()
+    # Let the cancellable engine and polling workers exit before destroying
+    # Tk. Legacy computation is a daemon and may exceed the bounded grace.
+    deadline = time.monotonic() + 1.5
+
+    def finish_close():
+        if _workers.alive() and time.monotonic() < deadline:
+            root.after(25, finish_close)
+        else:
+            root.destroy()
+
+    finish_close()
 
 
 root.protocol(
@@ -5210,25 +5212,10 @@ if _SMOKE_TEST:
     sys.exit(0)
 
 
-threading.Thread(
-    target=calculation_loop,
-    daemon=True
-).start()
+for target in (calculation_loop, etterna_bridge_loop,
+               etterna_gameplay_loop, etterna_menu_loop):
+    _workers.start(target)
 
-threading.Thread(
-    target=etterna_bridge_loop,
-    daemon=True
-).start()
-
-threading.Thread(
-    target=etterna_gameplay_loop,
-    daemon=True
-).start()
-
-threading.Thread(
-    target=etterna_menu_loop,
-    daemon=True
-).start()
 
 root.after(
     16,

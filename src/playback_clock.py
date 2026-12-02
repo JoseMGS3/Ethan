@@ -50,6 +50,22 @@ def aligned_cursor_ms(sample, chart_rate):
     except ValueError:
         return None
 
+def file_stamp(path):
+    """Snapshot an existing file without deleting Etterna's state."""
+    try:
+        return path.stat().st_mtime_ns if path is not None else None
+    except OSError:
+        return None
+
+
+def startup_selection_is_live(path, initial_stamp, menu_received, gameplay_received,
+                              gameplay_active):
+    """Accept cached selection only after new selection or live clock evidence."""
+    stamp = file_stamp(path)
+    return (stamp is not None and (stamp != initial_stamp or menu_received > 0
+            or (gameplay_active and gameplay_received > 0)))
+
+
 def read_bridge_snapshot(path, previous_mtime, required):
     """Read a stable, complete key=value snapshot, without consuming bad writes."""
     if path is None:
@@ -156,6 +172,10 @@ class GameplayCursorClock:
     """
     def __init__(self):
         self.reset()
+        self.metrics_key = None
+        self.clear_metrics()
+
+    def clear_metrics(self):
         self.max_tick_gap_ms = 0.0
         self.max_sample_gap_ms = 0.0
         self.max_sample_age_ms = 0.0
@@ -167,8 +187,12 @@ class GameplayCursorClock:
         self.last_music = None
         self.position = None
         self.unchanged_since = None
+        self.paused = False
 
     def update(self, sample, chart_rate, now, key):
+        if self.metrics_key != key:
+            self.metrics_key = key
+            self.clear_metrics()
         source, age, music, rate = sample
         target = aligned_cursor_ms(sample, chart_rate)
         if source != "Gameplay" or target is None:
@@ -201,13 +225,19 @@ class GameplayCursorClock:
             self.last_received, self.last_music = received, music
 
         self.last_now = now
+        stationary = (self.unchanged_since is not None
+                      and received - self.unchanged_since >= 0.25)
         if seek:
+            self.paused = False
             self.position = target
-        elif (self.unchanged_since is not None
-              and received - self.unchanged_since >= 0.25):
-            # A repeatedly stationary song clock is not a moving song.
-            # Hold the display until motion resumes; do not invent progress.
-            pass
+        elif stationary:
+            # Anchor to the actual stationary audio position, not an
+            # extrapolated position ahead of the paused song.
+            self.paused = True
+            self.position = music / chart_rate
+        elif self.paused:
+            self.paused = False
+            self.position = target
         else:
             predicted = self.position + dt * 1000.0
             error = target - predicted

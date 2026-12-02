@@ -141,7 +141,7 @@ def remap_xdc1_columns(notes, column_layout="standard"):
 
 def analyze_etterna_chart(data, selected_chart=None, *, rate=1.0,
                           include_long_notes=True, executable=None,
-                          column_layout="standard"):
+                          column_layout="standard", cancel_event=None):
     """Calculate a selected Etterna 4K chart with XDC1.
 
     Rate is taken from the bridge snapshot and applied to both LN ends
@@ -170,8 +170,9 @@ def analyze_etterna_chart(data, selected_chart=None, *, rate=1.0,
             default=None,
         ),
     }
+    options = {"cancel_event": cancel_event} if cancel_event is not None else {}
     result = xdc1_adapter.analyze_notes(
-        rated_notes, executable=executable, tap_marker=None,
+        rated_notes, executable=executable, tap_marker=None, **options,
     )
     times = np.asarray(result["grid"], dtype=float)
     strain = np.asarray(result["strain_rested"], dtype=float)

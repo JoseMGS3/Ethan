@@ -57,6 +57,24 @@ class GameplayClockTests(unittest.TestCase):
         self.assertEqual(cursor.update(("Gameplay", 0, 2000, 1), 1, 10.4, "song"),
                          stopped)
 
+    def test_pause_anchors_to_audio_and_resumes(self):
+        cursor = clock.GameplayCursorClock()
+        for t in (10, 10.1, 10.2, 10.3):
+            position = cursor.update(("Gameplay", 0, 2500, 1.25), 1.25, t, "song")
+        self.assertEqual(position, 2000)
+        self.assertEqual(cursor.update(("Gameplay", 0.1, 2500, 1.25), 1.25, 10.4, "song"), 2000)
+        self.assertEqual(cursor.update(("Gameplay", 0, 2625, 1.25), 1.25, 10.5, "song"), 2100)
+
+    def test_new_selection_clears_metrics(self):
+        cursor = clock.GameplayCursorClock()
+        cursor.update(("Gameplay", 0, 1000, 1), 1, 10, "first")
+        cursor.update(("Gameplay", .8, 1000, 1), 1, 10.8, "first")
+        self.assertGreater(cursor.metrics()["max_sample_age_ms"], 700)
+        cursor.update(("Menu/Preview", 0, 0, 1), 1, 11, "second")
+        self.assertEqual(cursor.metrics(), {"max_tick_gap_ms": 0.0,
+                                             "max_sample_gap_ms": 0.0,
+                                             "max_sample_age_ms": 0.0})
+
     def test_preview_and_new_selection_are_not_slewed(self):
         cursor = clock.GameplayCursorClock()
         cursor.update(("Gameplay", 0, 2000, 1), 1, 10, "song")

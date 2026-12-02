@@ -112,7 +112,33 @@ def _read_nonnegative_number(value, field):
     return number
 
 
-def analyze_notes(notes, *, executable=None, timeout=45, tap_marker=-1):
+def _run_cancellable(command, payload, timeout, flags, cancel_event):
+    if cancel_event.is_set():
+        raise RuntimeError("XDC1 calculation cancelled")
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, creationflags=flags) as process:
+        pending = payload
+        try:
+            while True:
+                if cancel_event.is_set():
+                    raise RuntimeError("XDC1 calculation cancelled")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    stdout, stderr = process.communicate(input=pending,
+                                                          timeout=min(0.1, remaining))
+                    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+                except subprocess.TimeoutExpired:
+                    pending = None  # communicate retains the original input
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+
+
+def analyze_notes(notes, *, executable=None, timeout=45, tap_marker=-1, cancel_event=None):
     """Calculate Dan, seven skillsets, and strain directly from XDC1.
 
     Input timestamps are already playback-rate adjusted. For SM/SSC,
@@ -129,15 +155,13 @@ def analyze_notes(notes, *, executable=None, timeout=45, tap_marker=-1):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
     subprocess_started = time.perf_counter()
-    result = subprocess.run(
-        command,
-        input=payload,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-        creationflags=flags,
-    )
+    if cancel_event is None:
+        result = subprocess.run(
+            command, input=payload, text=True, capture_output=True,
+            timeout=timeout, check=False, creationflags=flags,
+        )
+    else:
+        result = _run_cancellable(command, payload, timeout, flags, cancel_event)
     subprocess_ms = (time.perf_counter() - subprocess_started) * 1000.0
     if result.returncode:
         raise RuntimeError(
