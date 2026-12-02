@@ -108,6 +108,14 @@ class BridgeTests(unittest.TestCase):
 
 
 class UpdateTests(unittest.TestCase):
+    def test_release_api_uses_current_repository(self):
+        with patch.object(updates, "urlopen", return_value=io.BytesIO(
+                json.dumps({"tag_name": "v2.1.0"}).encode())) as request:
+            self.assertEqual(updates.check_latest(),
+                             ("v2.1.0", "https://github.com/JoseMGS3/Ethan/releases/tag/v2.1.0#assets"))
+            self.assertEqual(request.call_args.args[0].full_url,
+                             "https://api.github.com/repos/JoseMGS3/Ethan/releases/latest")
+
     def test_version_and_release_page(self):
         for tag, expected in [("v1.1.1", None), ("v2.0.0", None),
                               ("v2.10.0", "v2.10.0")]:
@@ -116,7 +124,7 @@ class UpdateTests(unittest.TestCase):
                 result = updates.check_latest()
                 if expected:
                     self.assertEqual(result, (tag,
-                        "https://github.com/JoseMGS3/DanielEtterna/releases/tag/" + tag + "#assets"))
+                        "https://github.com/JoseMGS3/Ethan/releases/tag/" + tag + "#assets"))
                 else:
                     self.assertIsNone(result)
 

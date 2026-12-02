@@ -4,7 +4,7 @@ import re
 from urllib.request import Request, urlopen
 
 APP_VERSION = "2.0.0"
-REPOSITORY = "JoseMGS3/DanielEtterna"
+REPOSITORY = "JoseMGS3/Ethan"
 API_URL = "https://api.github.com/repos/" + REPOSITORY + "/releases/latest"
 
 
