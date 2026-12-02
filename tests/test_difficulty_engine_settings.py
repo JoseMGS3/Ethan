@@ -151,7 +151,7 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
         self.assertNotIn('column_layout=xdc1_column_layout,', source)
         self.assertNotIn('APP_CONFIG.get("xdc1_column_layout", "standard")', source)
         self.assertIn("etterna_xdc1_pipeline.analyze_etterna_chart(", source)
-        self.assertIn("playback_clock.aligned_cursor_ms(", source)
+        self.assertIn("_gameplay_cursor_clock.update(", source)
         self.assertIn("def _calculation_snapshot():", source)
         self.assertIn("def _publish_calculation(state,", source)
         self.assertIn("def _publish_calculation_error(state, detail):", source)
@@ -315,6 +315,7 @@ class DifficultyEngineSettingsTests(unittest.TestCase):
             "_calculation_snapshot": lambda: tuple(current),
             "_bridge_clock_snapshot": lambda: clock,
             "playback_clock": playback_clock, "graph": Mock(),
+            "_gameplay_cursor_clock": playback_clock.GameplayCursorClock(),
         }
         exec(compile(ast.fix_missing_locations(ast.Module(
             body=[method], type_ignores=[])), "<cursor guard>", "exec"), env)

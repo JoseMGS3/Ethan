@@ -120,7 +120,7 @@ def bridge_health(*, connection, chart_rate, now, menu_time=0.0,
                   menu_rate=1.0, menu_received=0.0,
                   gameplay_time=0.0, gameplay_rate=1.0,
                   gameplay_received=0.0, gameplay_active=False,
-                  graph_start=None, graph_end=None):
+                  graph_start=None, graph_end=None, cursor_metrics=None):
     """Describe bridge freshness and rate alignment, NOT visual sync.
 
     Etterna's original song clock is divided by the playback rate
@@ -154,6 +154,7 @@ def bridge_health(*, connection, chart_rate, now, menu_time=0.0,
         "graph_start": graph_start,
         "graph_end": graph_end,
         "clock_status": status,
+        "cursor_metrics": cursor_metrics,
     }
 
 
@@ -169,6 +170,10 @@ def _bridge_text(bridge):
         f" | Graph: {maybe_num(bridge['graph_start'])}.."
         f"{maybe_num(bridge['graph_end'])} ms\n"
         f"  Clock: {bridge['clock_status']}"
+        + (f"\n  Gameplay max UI tick gap: {bridge['cursor_metrics']['max_tick_gap_ms']} ms"
+           f" | Bridge sample gap: {bridge['cursor_metrics']['max_sample_gap_ms']} ms"
+           f" | Sample age: {bridge['cursor_metrics']['max_sample_age_ms']} ms"
+           if bridge.get("cursor_metrics") is not None else "")
     )
 
 

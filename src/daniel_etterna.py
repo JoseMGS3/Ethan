@@ -214,6 +214,7 @@ gameplay_music_ms = 0.0
 gameplay_receive_time = 0.0
 gameplay_rate = 1.0
 gameplay_active = False
+_gameplay_cursor_clock = playback_clock.GameplayCursorClock()
 
 menu_music_ms = 0.0
 menu_sample_start_ms = 0.0
@@ -4242,70 +4243,19 @@ def etterna_gameplay_loop():
             last_source = source
             last_mtime = None
 
-        try:
-            mtime = (
-                gameplay_file
-                .stat()
-                .st_mtime_ns
-            )
-
-        except OSError:
-            time.sleep(0.05)
+        sample = playback_clock.read_gameplay_sample(gameplay_file, last_mtime)
+        if sample is None:
+            time.sleep(0.015)
             continue
-
-        if mtime == last_mtime:
-            time.sleep(0.03)
-            continue
-
-        last_mtime = mtime
-
-        state = _read_bridge_file(
-            gameplay_file
-        )
-
-        if not state:
-            time.sleep(0.03)
-            continue
-
-        try:
-            music_ms = (
-                float(
-                    state.get(
-                        "music_seconds",
-                        "0"
-                    )
-                )
-                * 1000.0
-            )
-
-        except (ValueError, TypeError):
-            music_ms = 0.0
-        if not np.isfinite(music_ms):
-            music_ms = 0.0
-
-        rate = etterna_xdc1_pipeline.normalize_bridge_rate(
-            state.get("rate", "1"),
-        )
-
-        playing = (
-            state.get(
-                "playing",
-                "0"
-            )
-            == "1"
-        )
+        last_mtime, (music_ms, rate, playing) = sample
 
         with lock:
-
             gameplay_music_ms = music_ms
             gameplay_rate = rate
             gameplay_active = playing
+            gameplay_receive_time = time.monotonic()
 
-            gameplay_receive_time = (
-                time.monotonic()
-            )
-
-        time.sleep(0.03)
+        time.sleep(0.015)
 
 
 def normalize_difficulty(value):
@@ -4785,13 +4735,15 @@ def _update_etterna_cursor(now):
     # Only move the graph that actually belongs to the current selection.
     state = _published_graph_state
     if connection_phase != "ready" or state is None or current_strain_data is None:
+        _gameplay_cursor_clock.reset()
         return
     if state != _calculation_snapshot():
+        _gameplay_cursor_clock.reset()
         return
     sample = playback_clock.select_bridge_clock(
         now=now, **_bridge_clock_snapshot(),
     )
-    position = playback_clock.aligned_cursor_ms(sample, state[5])
+    position = _gameplay_cursor_clock.update(sample, state[5], now, state)
     if position is not None and state == _calculation_snapshot():
         graph.update_position(position, "NM")
 
@@ -4813,7 +4765,8 @@ def _bridge_diagnostics(chart_rate, now=None):
         )
     return debug_diagnostics.bridge_health(
         connection=connection_phase, chart_rate=chart_rate, now=now,
-        graph_start=first, graph_end=last, **health,
+        graph_start=first, graph_end=last,
+        cursor_metrics=_gameplay_cursor_clock.metrics(), **health,
     )
 
 
