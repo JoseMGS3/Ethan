@@ -36,6 +36,52 @@ bash build_linux.sh
 ./dist/Ethan-linux
 ```
 
+For installations with separate data directories, the following optional environment variables are supported:
+
+| Environment variable | Purpose |
+|---|---|
+| `ETHAN_ETTERNA_SAVE_DIR` | Save directory |
+| `ETHAN_ETTERNA_THEMES_DIR` | Themes directory |
+| `ETHAN_ETTERNA_SONGS_DIR` | Songs directory |
+| `ETHAN_ETTERNA_ADDITIONAL_SONGS_DIR` | Additional songs directory |
+
+Example:
+
+```bash
+export ETHAN_ETTERNA_SAVE_DIR="$HOME/.etterna/Save"
+export ETHAN_ETTERNA_THEMES_DIR="/path/to/Themes"
+export ETHAN_ETTERNA_SONGS_DIR="/path/to/Songs"
+
+./Ethan-linux
+```
+
+Only set overrides that match your actual Etterna installation. The selected root directory must still exist.
+
+Do not run Ethan as root to modify read-only themes.
+
+### Desktop compatibility
+
+| Feature | X11 | Wayland |
+|---|---|---|
+| Application interface | Supported | Through XWayland |
+| Local hotkeys | Supported | Supported |
+| Global hotkeys | X11 keyboard polling | XDG GlobalShortcuts portal |
+| Always on top | Window manager dependent | Compositor dependent |
+
+Global hotkeys are optional and do not require root or input-device permissions.
+
+- **X11:** polls configured keys and modifiers without consuming keystrokes. Very short key presses may be missed.
+- **Wayland:** requires a compatible XDG GlobalShortcuts portal and user authorization.
+- If global shortcuts are unavailable, Ethan falls back to local hotkeys.
+
+### Debugging
+
+Enable **Debug mode** in Settings or launch Ethan with:
+
+```bash
+./Ethan-linux --debug
+```
+
 
 ## License
 
