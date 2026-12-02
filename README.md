@@ -10,7 +10,7 @@ Ethan (formerly DanielEtterna), is a real-time difficulty calculator for 4K Ette
 - Always on top: F1
 - Switch layout: Tab
 - Open settings: Q
-- Toggle LN (XDC1 only): N
+- Toggle LN (XDC1 only): L
 
 
 ## Linux build from source
