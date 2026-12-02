@@ -1,76 +1,35 @@
-# Ethan
+# Ethan (DanielEtterna 2.0)
 
-Ethan is the renamed DanielEtterna app, a real-time difficulty calculator for 4K Etterna with Legacy and XDC1 engines. Supports .osu, .ssc and .sm files. (Note: .sm/.ssc charts using WARPS are not currently supported.)
-
+Ethan (formerly DanielEtterna), a real-time difficulty calculator for 4K Etterna . Supports .osu, .ssc and .sm files.
 **Ratings below Alpha Dan are enabled, but can be inaccurate.**
 
-**[Original Website](https://thebagelofman.github.io/Daniel/)** · **[Original Daniel](https://github.com/TheBagelOfMan/Daniel)** · **[Releases (DanielEtterna repository)](https://github.com/JoseMGS3/DanielEtterna/releases)**
+**[Original Daniel](https://github.com/TheBagelOfMan/Daniel)** · **[Releases](https://github.com/JoseMGS3/Ethan/releases)**
 
 # Keybinds 
 
 - Always on top: F1
 - Switch layout: Tab
 - Open settings: Q
+- Toggle LN (XDC1 only): N
 
 
+## Linux build from source
 
-## Linux native build (2.0-dev)
+IInstall the required build dependencies (Ubuntu/Debian):
 
-Install the build dependencies (Ubuntu/Debian example):
+sudo apt update
+sudo apt install git python3 python3-venv python3-tk g++
 
-```bash
-sudo apt install python3 python3-venv python3-tk g++
+Clone the repository:
+
+git clone https://github.com/JoseMGS3/Ethan.git
+cd Ethan
+
+Build and launch Ethan:
+
 bash build_linux.sh
 ./dist/Ethan-linux
-```
 
-The build uses a virtual environment, compiles native XDC1 and packages all
-three Lua bridges and Dan artwork. No Wine or old MSD binary is required.
-The GitHub Actions package workflow builds Linux x86_64 on Ubuntu 22.04 and
-Windows x64 and runs a source and standalone GUI smoke test on Linux under
-Xvfb. Download the workflow artifacts (not a stable release) for testing.
-Compatibility with older glibc versions, ARM and individual Wayland
-compositors is not guaranteed.
-
-Select the Etterna installation in General and install bridges in Bridges.
-Portable installs use the normal Save, Themes and Songs directories. For
-split Linux installations, specify physical paths before launching Ethan:
-
-```bash
-export ETHAN_ETTERNA_SAVE_DIR="$HOME/.etterna/Save"
-export ETHAN_ETTERNA_THEMES_DIR="/path/to/writable/Themes"
-export ETHAN_ETTERNA_SONGS_DIR="/path/to/Songs"
-./dist/Ethan-linux
-```
-
-Only set overrides that match your actual Etterna installation.
-ETHAN_ETTERNA_ADDITIONAL_SONGS_DIR optionally maps the virtual AdditionalSongs
-directory. Real absolute chart paths are also accepted. These overrides are
-process environment settings, not saved GUI fields; the selected root still
-must exist. Do not run the app as root to modify read-only themes.
-
-Linux uses desktop fonts and native Tk scaling. Global shortcuts are opt-in:
-X11 polls only the configured keys and modifier states, without consuming
-keystrokes; Wayland uses the XDG GlobalShortcuts portal (requires a compatible
-desktop portal backend and user permission). The compositor may assign
-different keys; check its shortcut configuration. If unavailable, Ethan falls
-back to local shortcuts. No root or input-device permissions are required.
-X11 polling can miss very short presses. Always-on-top depends on the window
-manager/compositor. Debug mode opens an available terminal (xterm, Konsole,
-XFCE Terminal, Kitty, Alacritty or GNOME Terminal) following debug.log; if no
-terminal is installed the log remains available. Closing a terminal manually
-does not stop Ethan; disabling debug stops the log follower, even with terminal servers. A terminal profile configured to hold after command exit may retain its window. Real Etterna gameplay and real Wayland desktop
-integration still need verification.
-
-## Name and settings compatibility
-
-The application/window and new Windows executable are named **Ethan**.
-The GitHub repository, Python entry point (`src/daniel_etterna.py`) and
-Etterna bridge filenames retain their original names for compatibility.
-Existing settings and custom assets remain at
-`%LOCALAPPDATA%\\DanielEtterna\\` on Windows (or
-`~/.daniel_etterna/` on Linux); there is no reset or migration required.
-Existing `DanielEtterna.exe` builds remain separate from the new `Ethan.exe`.
 
 ## License
 
