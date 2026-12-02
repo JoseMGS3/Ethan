@@ -150,22 +150,27 @@ dist/Ethan-Debug.exe
 
 In Settings > General choose your Etterna root, then open Bridges to select a
 theme and Install / Repair. Close Etterna first and restart it afterwards.
+
 The installer checks the selection and gameplay screen structures, supports
 direct Lua files, directories and inherited screens, and backs up changed
 files as .ethan-backup files. It does not modify parent themes or other actors.
+
 Unknown Lua structures are rejected. The checker lists missing actors, installed actors that differ from the bundled versions, and missing actor hooks separately. CRLF/LF-only changes are ignored. The updated bridges include compatibility changes for other themes, so older manually installed Lua files may legitimately need repair. Theme compatibility still needs in-game
 verification; installation success is not proof of runtime compatibility.
+
 The fallback approach was inspired by [ManiaMapAnalyser's installer](https://github.com/LeoBlackMT/osumania_map_analyser/blob/67ac6a8ee64a79e854274365e323be8cd9291874/bridges/install-bridge.ps1).
 
 General > Updates checks the latest stable GitHub release by default at
 startup, or manually. It opens the release's assets page only after approval;
-it never installs or downloads automatically. APP_VERSION in
-src/update_checker.py must be bumped before publishing a new release.
+it never installs or downloads automatically. 
+
+APP_VERSION in src/update_checker.py must be bumped before publishing a new release.
+
 Use the Debug mode checkbox to close the allocated console (closing a console
 through Windows itself may terminate the attached application).
 The manual bridge installation below remains available.
 
-# INSTALATION
+# Manual Instalation
 
 ## 1. Lua Bridges
 
